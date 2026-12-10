@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28.0)
 
-project(vkm_physics VERSION 0.0.0 LANGUAGES CXX)
+project(vkm_physics VERSION 1.0.0 LANGUAGES CXX)
 
 # An MSVC-style driver is refused too: clang-cl is Clang, but it ignores the -ffp-contract=off that gives every build the same results.
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$" OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
