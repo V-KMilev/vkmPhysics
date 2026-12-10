@@ -15,11 +15,12 @@ enum class Motion : uint8_t {
     Count
 };
 
-inline constexpr float MIN_MASS           = 1e-12f;  ///< The least a Dynamic body's mass may be, kilograms: with a part's sizes (part.h), its inertia and their inverses stay normal floats
-inline constexpr float MAX_MASS           = 1e9f;    ///< The most, kilograms
-inline constexpr float MAX_INERTIA_SPREAD = 1e5f;    ///< The most a Dynamic body's hardest moment of inertia may be over its easiest, a box about 447 times as long as it is thick, a capsule 388: turned into the world as one tensor, R * I^-1 * R^T, as a joint's hold takes it, a float keeps a hard axis's share to about a ten-millionth of the easy one's, and this leaves a hundred times that, so the hold's mass stays positive (a contact and a joint's point take the inertia in the body's own axes)
-inline constexpr float MAX_SPEED          = 1e3f;    ///< The fastest any point of a body may move, m/s: its origin, or a point of its parts at its origin's velocity and its spin's turn. A rifle bullet's, which a step at MAX_DT (stepper.h) carries 17 m
-inline constexpr float MAX_TURN           = 1.1f;    ///< The most a step turns a Dynamic body by a spin that moves its surface, radians, 66 rad/s at MAX_DT: a faster one is cut to it at each move, which only loses energy; a lone ball spins freely, and a lone capsule about its own axis. The middle, by ratio, of the turn past which a bounce's own spin can bring a point it struck back in within the step, where the passes stop it as a contact at rest, and the turn to which cubes struck corner first keep their bounce at four sub-steps or more: 0.48 and 2.46 rad, a cube's (docs/how-it-works.md, "The solver")
+inline constexpr float MIN_MASS           = 1e-12f;  ///< Least mass of a Dynamic body, kilograms
+inline constexpr float MAX_MASS           = 1e9f;    ///< Greatest mass of a Dynamic body, kilograms
+inline constexpr float MAX_INERTIA_SPREAD = 1e5f;    ///< How many times a Dynamic body's largest moment of inertia may be its smallest (docs/how-it-works.md, "The domain")
+inline constexpr float MAX_SPEED          = 1e3f;    ///< The fastest a point of a body may move, m/s, its spin included
+inline constexpr float MAX_TURN           = 0.78539816f;  ///< The most a step turns a Dynamic body whose spin moves its surface, radians: a quarter of pi, half of the quarter turn after which a box looks the same. A faster spin is cut to it (docs/how-it-works.md, "How a body turns")
+inline constexpr float MAX_CONTACT_LOAD   = 30.0f;   ///< The most weight a body may carry in a stack, in its own weights. A promise to build by: nothing checks it (docs/how-it-works.md, "The domain")
 
 inline constexpr float RESTITUTION_THRESHOLD = 1.0f;  ///< A contact bounces only when its bodies approached faster than this, m/s
 inline constexpr float MAX_RECOVERY_SPEED    = 3.0f;  ///< The fastest a contact pushes a body back out of what it sank into, m/s
