@@ -158,4 +158,14 @@ void solveStep(
     float dt
 );
 
+/**
+ * @brief Move @p body through @p share of a step, as solveStep moves a body that nothing touches.
+ *
+ * @param body     As the step prepares it.
+ * @param subSteps The step's sub-steps.
+ * @param dt       Length of the whole step, seconds.
+ * @param share    How much of the step to take, 0 to 1.
+ */
+void coast(SolverBody& body, int subSteps, float dt, float share);
+
 } // namespace Vkm::Physics

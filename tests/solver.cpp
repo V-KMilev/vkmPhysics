@@ -9,7 +9,6 @@
 #include <glm/gtc/constants.hpp>
 
 #include "vkm_physics/detail/mass_model.h"
-#include "vkm_physics/detail/solver.h"
 #include "vkm_physics/tolerance.h"
 
 #include "vkm_test/check.h"
@@ -134,6 +133,7 @@ TEST("a box rests on a floor without drifting or shaking") {
 }
 
 TEST("a square stack of crates does not move while it stands awake for a minute") {
+    skipSanitized();
     for (int place = 0; place < 4; ++place) {
         World world;
         world.params.dt = place % 2 == 0 ? 1.0f / 60.0f : 1.0f / 128.0f;

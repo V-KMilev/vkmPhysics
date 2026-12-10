@@ -752,14 +752,12 @@ void warmStart(
 }
 
 // Add a sub-step's gravity and damping to a body's velocities.
-void integrateVelocities(std::vector<SolverBody>& bodies, float h) {
-    for (SolverBody& body : bodies) {
-        // Left alone: static, kinematic, asleep or undecided. Given gravity, an undecided one would press on its support with speed the solver cannot take back.
-        if (body.invMass == 0.0f) continue;
-        body.linearVelocity += body.pull * h;
-        body.linearVelocity *= 1.0f / (1.0f + body.linearDamping * h);
-        body.angularVelocity *= 1.0f / (1.0f + body.angularDamping * h);
-    }
+void integrateVelocity(SolverBody& body, float h) {
+    // With gravity added, a body moved by another program would press on what holds it with a speed the solver cannot take back.
+    if (body.invMass == 0.0f) return;
+    body.linearVelocity += body.pull * h;
+    body.linearVelocity *= 1.0f / (1.0f + body.linearDamping * h);
+    body.angularVelocity *= 1.0f / (1.0f + body.angularDamping * h);
 }
 
 // Apply what held the anchors of the joints through a bounce. The least pushes of its contacts were found with them held: without this the passes of the step would have to find it again, and would leave the bodies with more energy than came in. It stays out of the joints' own impulses, of which the spring lets go of a share.
@@ -784,35 +782,42 @@ void holdTurn(SolverBody& body, float most) {
     if (squared > most * most) body.angularVelocity = freeSpin + moving * (most / std::sqrt(squared));
 }
 
-// A sub-step's move: every body with a velocity, the ones its caller carries too, so a contact's separation sees them come. The turn is the spin's own, as far as MAX_TURN a step lets it (most, its rate): to first order, a body spun half a turn would turn 115 degrees.
-void integratePositions(std::vector<SolverBody>& bodies, float h, float most) {
+// Whether a body keeps the axis it spins about: any but a single capsule, and one that its caller moves.
+bool turnsAboutItsSpin(const SolverBody& body) {
+    return body.spine == 0.0f || body.invInertiaLocal.y == 0.0f;
+}
+
+// Move a body by one sub-step. @p most limits its spin, rad/s.
+void moveAlong(SolverBody& body, float h, float most) {
+    if (body.invMass != 0.0f) holdTurn(body, most);
+    body.travel += body.linearVelocity * h;
+    body.turn   += body.angularVelocity * h;
+}
+
+// Move the pose of a body by one sub-step, one its caller moves too, so that contacts see it come nearer. The whole turn of its spin is taken and not a first-order update, which falls far short of a large one.
+void integratePosition(SolverBody& body, float h, float most) {
     const glm::vec3 still(0.0f);
-    for (SolverBody& body : bodies) {
-        if (body.invMass == 0.0f && body.linearVelocity == still && body.angularVelocity == still) continue;
-        if (body.invMass != 0.0f) holdTurn(body, most);
-        body.travel += body.linearVelocity * h;
-        body.turn   += body.angularVelocity * h;
-        const float inverseAcross = body.invInertiaLocal.x;
-        const float inverseAlong  = body.invInertiaLocal.y;
-        if (body.spine == 0.0f || inverseAlong == 0.0f) {
-            // A ball, a body of no lone axis, and one its caller carries, whose carry turned it back so, turn about their spin.
-            body.turnSoFar = turned(body.turnSoFar, body.angularVelocity, h);
-            body.turnedBy  = glm::mat3_cast(body.turnSoFar);
-        } else {
-            // A lone capsule turns as a top without torque: its angular momentum stays where it is, it precesses about it at that over its moment across, and it turns about its axis by the rest of its spin along it. Turned about its whole spin at once, a thin one's axis would cone about that spin instead of tipping.
-            const glm::vec3 axis = body.turnedBy * body.freeAxis;
-            const float spun     = glm::dot(body.angularVelocity, axis);
-            // Its moment along its axis over its moment across: near none for a thin rod, one for a ball.
-            const float ratio = inverseAcross / inverseAlong;
-            const float twist = spun * (1.0f - ratio);
-            const glm::vec3 precession = body.angularVelocity - axis * twist;
-            body.turnSoFar = turned(turned(body.turnSoFar, axis * twist, h), precession, h);
-            body.turnedBy  = glm::mat3_cast(body.turnSoFar);
-            // Its spin is its momentum's at its axis now: the precession, and the twist about the axis it turned to.
-            body.angularVelocity = precession + body.turnedBy * body.freeAxis * twist;
-        }
-        body.rotation = glm::normalize(body.turnSoFar * body.began);
+    if (body.invMass == 0.0f && body.linearVelocity == still && body.angularVelocity == still) return;
+    moveAlong(body, h, most);
+    const float inverseAcross = body.invInertiaLocal.x;
+    const float inverseAlong  = body.invInertiaLocal.y;
+    if (turnsAboutItsSpin(body)) {
+        body.turnSoFar = turned(body.turnSoFar, body.angularVelocity, h);
+        body.turnedBy  = glm::mat3_cast(body.turnSoFar);
+    } else {
+        // A single capsule turns as a spinning top that nothing pushes: its axis circles around its angular momentum (precession), and it spins about its own axis with what is left (twist). Turned about its whole spin at once, the axis of a thin capsule would circle instead of tipping over.
+        const glm::vec3 axis = body.turnedBy * body.freeAxis;
+        const float spun     = glm::dot(body.angularVelocity, axis);
+        // The inertia about the axis over the inertia across it: almost zero for a thin rod, one for a ball.
+        const float ratio = inverseAcross / inverseAlong;
+        const float twist = spun * (1.0f - ratio);
+        const glm::vec3 precession = body.angularVelocity - axis * twist;
+        body.turnSoFar = turned(turned(body.turnSoFar, axis * twist, h), precession, h);
+        body.turnedBy  = glm::mat3_cast(body.turnSoFar);
+        // The same angular momentum: the precession, plus the twist about the axis where it points now.
+        body.angularVelocity = precession + body.turnedBy * body.freeAxis * twist;
     }
+    body.rotation = glm::normalize(body.turnSoFar * body.began);
 }
 
 // Work out each body's axes at the rotation it has now.
@@ -873,13 +878,13 @@ void solveStep(
     }
 
     for (int step = 0; step < subSteps; ++step) {
-        integrateVelocities(bodies, h);
+        for (SolverBody& body : bodies) integrateVelocity(body, h);
         warmStart(bodies, manifolds, rows);
         warmStartJoints(bodies, joints);
         if (bounces && sub.first) holdBounce(bodies, joints, scratch);
         solveJointPass(bodies, joints, sub.joint, true);
         solvePass(bodies, manifolds, rows, scratch.faces, sub, true);
-        integratePositions(bodies, h, most);
+        for (SolverBody& body : bodies) integratePosition(body, h, most);
         // Bodies, contacts and joints are all worked out again at the pose the move left.
         aimBodies(bodies);
         aimContacts(bodies, manifolds, rows, scratch.faces);
@@ -949,6 +954,38 @@ void solveStep(
         const float whole    = std::floor((glm::dot(body.turn, axis) - angle) / glm::two_pi<float>() + 0.5f);
         body.turn = axis * (angle + glm::two_pi<float>() * whole);
     }
+}
+
+void coast(SolverBody& body, int subSteps, float dt, float share) {
+    const float h       = dt / static_cast<float>(subSteps);
+    const float most    = MAX_TURN / dt;
+    const float through = share * static_cast<float>(subSteps);
+    const int whole  = static_cast<int>(through);
+    const float rest = (through - static_cast<float>(whole)) * h;
+    // For less than a whole step, a body that keeps the axis it spins about is turned once, by the sum of its sub-steps' turns.
+    if (whole < subSteps && turnsAboutItsSpin(body)) {
+        for (int step = 0; step < whole; ++step) {
+            integrateVelocity(body, h);
+            moveAlong(body, h, most);
+        }
+        if (rest > 0.0f) {
+            integrateVelocity(body, rest);
+            moveAlong(body, rest, most);
+        }
+        body.turnSoFar = turned(body.turnSoFar, body.turn, 1.0f);
+        body.rotation  = glm::normalize(body.turnSoFar * body.began);
+        body.position += body.travel;
+        return;
+    }
+    for (int step = 0; step < whole; ++step) {
+        integrateVelocity(body, h);
+        integratePosition(body, h, most);
+    }
+    if (rest > 0.0f) {
+        integrateVelocity(body, rest);
+        integratePosition(body, rest, most);
+    }
+    body.position += body.travel;
 }
 
 } // namespace Vkm::Physics
