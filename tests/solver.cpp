@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
 
 #include "vkm_physics/detail/mass_model.h"
 #include "vkm_physics/detail/solver.h"
+#include "vkm_physics/geometry/rotation.h"
 #include "vkm_physics/tolerance.h"
 
 #include "vkm_test/check.h"
@@ -64,6 +67,14 @@ float rebound(float dropSpeed, float ballRestitution, float floorRestitution, fl
         fastest = std::max(fastest, world[ball].linearVelocity.y);
     }
     return fastest;
+}
+
+// Whether @p a and @p b stand and move alike to the bit: their poses and velocities.
+bool sameMotion(const Body& a, const Body& b) {
+    return std::memcmp(&a.position, &b.position, sizeof(a.position)) == 0
+        && std::memcmp(&a.rotation, &b.rotation, sizeof(a.rotation)) == 0
+        && std::memcmp(&a.linearVelocity, &b.linearVelocity, sizeof(a.linearVelocity)) == 0
+        && std::memcmp(&a.angularVelocity, &b.angularVelocity, sizeof(a.angularVelocity)) == 0;
 }
 
 } // namespace
@@ -852,4 +863,190 @@ TEST("a body turns about its center of mass, wherever its origin is, and topples
             else CHECK(tiltDegrees(tilted[index]) < 1.0f);
         }
     }
+}
+
+TEST("coasted through a whole step lands where a step under no gravity leaves a body nothing reaches, to the bit, whatever gravity it is handed: however it turns, at the domain's corner, at any rate and sub-steps, and a body the step does not move as handed") {
+    const glm::vec3 off(0.7f, -0.4f, 1.1f);
+    Body spun;
+    spun.rotation        = glm::normalize(glm::quat(0.9f, 0.1f, -0.3f, 0.2f));
+    spun.linearVelocity  = glm::vec3(3.0f, 1.0f, -2.0f);
+    spun.angularVelocity = glm::vec3(4.0f, -9.0f, 2.0f);
+    spun.linearDamping   = 0.3f;
+    spun.angularDamping  = 0.6f;
+
+    Body fast      = spun;
+    Body frozen    = spun;
+    Body launched  = spun;
+    Body edge      = spun;
+    Body fixed     = spun;
+    Body kinematic = spun;
+    Body remote    = spun;
+
+    fast.angularVelocity  = glm::vec3(0.0f, 0.0f, 3.0f * MAX_TURN / MAX_DT);
+    frozen.freezeRotation = true;
+    launched.sleeping     = true;
+    fixed.motion          = Motion::Static;
+    kinematic.motion      = Motion::Kinematic;
+    remote.simulated      = false;
+
+    // As near the world's edge and its speed limit as a step takes, and pulled near the most it takes.
+    edge.position        = glm::vec3(990.0f, -990.0f, 990.0f);
+    edge.linearVelocity  = glm::vec3(-500.0f, 400.0f, 300.0f);
+    edge.angularVelocity = glm::vec3(30.0f, 0.0f, -20.0f);
+    edge.gravityScale    = 2.0f;
+
+    const Part box = boxPart(glm::vec3(0.3f, 0.1f, 0.5f), off);
+    const std::vector<std::pair<Body, std::vector<Part>>> cases = {
+        {spun, {box}},
+        {spun, {boxPart(glm::vec3(0.2f), off), capsulePart(0.1f, 0.4f, -off)}},
+        {spun, {capsulePart(0.1f, 0.6f, off)}},
+        {spun, {capsulePart(0.3f, 0.0f, off)}},
+        {fast, {box}},
+        {frozen, {box}},
+        {launched, {box}},
+        {edge, {box}},
+        {fixed, {box}},
+        {kinematic, {box}},
+        {remote, {box}},
+    };
+    const std::pair<float, int> rates[] = {{MAX_DT, 4}, {1.0f / 64.0f, 1}, {1.0f / 240.0f, 7}};
+    for (const auto& [handed, own] : cases) {
+        for (const auto& [dt, subSteps] : rates) {
+            const StepParams pulled{glm::vec3(0.0f, -9.81f, 0.0f), subSteps, dt, false};
+
+            World world;
+            world.params.gravity  = glm::vec3(0.0f);
+            world.params.dt       = dt;
+            world.params.subSteps = subSteps;
+            const uint32_t index = world.add(handed, own);
+            const Body ahead     = coasted(world[index], world.parts, pulled, 1.0f);
+            world.step();
+            CHECK(sameMotion(ahead, world[index]));
+        }
+    }
+}
+
+TEST("coasted part way through a step takes the step's own sub-steps: half of four is a step under no gravity of half the time in two, and a share of a sub-step meets each end of it") {
+    Body body;
+    body.linearVelocity  = glm::vec3(2.0f, 5.0f, -1.0f);
+    body.angularVelocity = glm::vec3(3.0f, -6.0f, 1.0f);
+    const std::vector<Part> own = {boxPart(glm::vec3(0.3f, 0.1f, 0.5f), glm::vec3(0.7f, -0.4f, 1.1f))};
+    const float dt = 1.0f / 64.0f;
+
+    World world;
+    world.params.dt       = dt;
+    world.params.subSteps = 4;
+    const uint32_t index = world.add(body, own);
+    const auto at = [&](float share) { return coasted(world[index], world.parts, world.params, share); };
+    const auto stepped = [&](int subSteps) {
+        World shorter;
+        shorter.params.gravity  = glm::vec3(0.0f);
+        shorter.params.dt       = dt * 0.25f * static_cast<float>(subSteps);
+        shorter.params.subSteps = subSteps;
+        const uint32_t moved = shorter.add(body, own);
+        shorter.step();
+        return shorter[moved];
+    };
+    CHECK(sameMotion(at(0.25f), stepped(1)));
+    CHECK(sameMotion(at(0.5f), stepped(2)));
+    CHECK(sameMotion(at(0.75f), stepped(3)));
+
+    // No jump where a sub-step ends, from either side.
+    const glm::vec3 arm(1.0f, 0.0f, 0.0f);
+    for (const float share : {0.25f, 0.5f, 0.75f, 1.0f}) {
+        const Body end = at(share);
+        for (const float beside : {std::nextafter(share, 0.0f), std::nextafter(share, 2.0f)}) {
+            if (beside > 1.0f) continue;
+            const Body by = at(beside);
+            CHECK(glm::length(by.position - end.position) < 1e-5f);
+            CHECK(glm::length(by.rotation * arm - end.rotation * arm) < 1e-5f);
+        }
+    }
+
+    // Spun past MAX_TURN a step, undamped, it turns by the share of MAX_TURN, as the step cuts it.
+    Body fast;
+    fast.gravityScale    = 0.0f;
+    fast.angularDamping  = 0.0f;
+    fast.angularVelocity = glm::vec3(0.0f, 0.0f, 3.0f * MAX_TURN / dt);
+    const uint32_t spun = world.add(fast, {boxPart(glm::vec3(0.2f))});
+    for (const float share : {0.25f, 0.5f, 0.75f}) {
+        const glm::vec3 turnedArm = coasted(world[spun], world.parts, world.params, share).rotation * arm;
+        CHECK_NEAR(std::atan2(turnedArm.y, turnedArm.x), share * MAX_TURN, 1e-5f);
+    }
+}
+
+TEST("coasted takes no gravity, which a body's contacts answer: an awake box resting on a floor and a ball rolling on it are drawn on it at every share, not sinking into it") {
+    World world;
+    world.floor();
+    const uint32_t box  = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
+    const uint32_t ball = world.capsule(glm::vec3(3.0f, 0.5f, 0.0f), 0.5f, 0.0f);
+    world[box].canSleep         = false;
+    world[ball].canSleep        = false;
+    world[ball].linearVelocity  = glm::vec3(2.0f, 0.0f, 0.0f);
+    world[ball].angularVelocity = glm::vec3(0.0f, 0.0f, -4.0f);
+    world.step(30);
+    CHECK(!world[box].sleeping);
+    CHECK(world[ball].linearVelocity.x > 1.0f);
+
+    // Pulled, the box would be drawn a step's fall into the floor by a share of 1: 1.7 mm at 60 Hz.
+    for (const uint32_t index : {box, ball}) {
+        for (const float share : {0.25f, 0.5f, 0.75f, 1.0f}) {
+            const Body drawn = coasted(world[index], world.parts, world.params, share);
+            CHECK(std::fabs(drawn.position.y - world[index].position.y) < 5e-5f);
+        }
+    }
+}
+
+TEST("coasted turns a body about its mass's center, which carries its origin on an arc: a part a meter off its origin, spun at 20 rad/s with its center still, stays put through a 64 Hz step, and its origin is 49 mm off its velocity's straight line") {
+    World world;
+    world.params.gravity = glm::vec3(0.0f);
+    world.params.dt      = 1.0f / 64.0f;
+    const glm::vec3 arm(1.0f, 0.0f, 0.0f);
+    Body body;
+    body.linearDamping   = 0.0f;
+    body.angularDamping  = 0.0f;
+    body.angularVelocity = glm::vec3(0.0f, 0.0f, 20.0f);
+    body.linearVelocity  = -glm::cross(body.angularVelocity, arm);
+    const uint32_t index = world.add(body, {boxPart(glm::vec3(0.2f), arm)});
+
+    for (const float share : {0.25f, 0.5f, 0.75f, 1.0f}) {
+        const Body ahead     = coasted(world[index], world.parts, world.params, share);
+        const float seconds  = share * world.params.dt;
+        const glm::quat turn = turned(body.rotation, body.angularVelocity, seconds);
+        CHECK(glm::length(ahead.position + ahead.rotation * arm - arm) < 1e-6f);
+        CHECK(glm::length(ahead.rotation * arm - turn * arm) < 1e-6f);
+        CHECK(glm::length(ahead.position - (arm - turn * arm)) < 1e-6f);
+    }
+    const Body whole = coasted(world[index], world.parts, world.params, 1.0f);
+    const glm::vec3 straight = body.position + body.linearVelocity * world.params.dt;
+    CHECK_NEAR(glm::length(whole.position - straight), 0.0487f, 1e-4f);
+}
+
+TEST("coasted through no time hands the body back to the bit, not rounded through its center, and a sleeper only once a velocity handed it wakes it") {
+    World world;
+    Body body;
+    body.position        = glm::vec3(0.1f, 0.2f, 0.3f);
+    body.linearVelocity  = glm::vec3(1.0f, 2.0f, 3.0f);
+    body.angularVelocity = glm::vec3(0.0f, 2.0f, 0.0f);
+    body.sleepTimer      = 0.25f;
+    const uint32_t index = world.add(body, {boxPart(glm::vec3(0.5f), glm::vec3(100.37f, 0.0f, 0.0f))});
+    CHECK(sameMotion(coasted(world[index], world.parts, world.params, 0.0f), world[index]));
+    const Body awake = coasted(world[index], world.parts, world.params, 0.5f);
+    CHECK(!sameMotion(awake, world[index]));
+    CHECK(awake.sleepTimer == 0.25f);
+
+    world[index].sleeping = true;
+    const Body still = coasted(world[index], world.parts, world.params, 0.0f);
+    CHECK(still.sleeping);
+    CHECK(still.sleepTimer == 0.25f);
+    const Body woken = coasted(world[index], world.parts, world.params, 0.5f);
+    CHECK(sameMotion(woken, awake));
+    CHECK(!woken.sleeping);
+    CHECK(woken.sleepTimer == 0.0f);
+
+    world[index].linearVelocity  = glm::vec3(0.0f);
+    world[index].angularVelocity = glm::vec3(0.0f);
+    const Body asleep = coasted(world[index], world.parts, world.params, 0.5f);
+    CHECK(sameMotion(asleep, world[index]));
+    CHECK(asleep.sleeping);
 }

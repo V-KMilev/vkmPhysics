@@ -149,4 +149,14 @@ void solveStep(
     float dt
 );
 
+/**
+ * @brief Move @p body @p share of the way through a step as solveStep moves a body nothing touches: its whole sub-steps, each its pull, if it has one, and damping then its move, the share of the next left over by the same rule, then its travel into its position.
+ *
+ * @param body     As the step prepares it.
+ * @param subSteps The step's sub-steps.
+ * @param dt       The step, seconds, whose own sub-steps and MAX_TURN a step hold here too.
+ * @param share    How far through the step, 0 to 1.
+ */
+void coast(SolverBody& body, int subSteps, float dt, float share);
+
 } // namespace Vkm::Physics
