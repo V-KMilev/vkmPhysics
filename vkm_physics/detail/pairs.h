@@ -1,0 +1,57 @@
+#pragma once
+
+#include "vkm_physics/detail/step_contacts.h"
+#include "vkm_physics/detail/tick.h"
+#include "vkm_physics/workers.h"
+
+namespace Vkm::Physics {
+
+/**
+ * @brief Whether two bodies collide, by the one rule that the broadphase and the fast-body hold both ask.
+ *
+ * A trigger and a Static body do not, nor two bodies whose layers ignore each other, nor two that a joint connects, unless the joint lets them (Joint::collideConnected).
+ *
+ * @param tick The step, for its joints.
+ * @param a    One body's proxy.
+ * @param b    The other body's.
+ * @return True when the two collide.
+ */
+bool collides(const Tick& tick, const ColliderProxy& a, const ColliderProxy& b);
+
+/**
+ * @brief Find the pairs of bodies whose bounds overlap and that may collide, by sort-and-sweep, into Tick::pairs.
+ *
+ * @param tick The step, after prepare placed its bodies.
+ */
+void broadphase(Tick& tick);
+
+/**
+ * @brief Find the contacts of those pairs, and what each contact starts the solve from, into Tick::contacts (docs/how-it-works.md, "The narrowphase").
+ *
+ * The pairs are collided in chunks and merged in their order, so the result is that of one thread, bit for bit.
+ *
+ * @param tick    The step, after the broadphase.
+ * @param last    What the last step found.
+ * @param workers The threads that run the chunks.
+ */
+void narrowphase(Tick& tick, const StepContacts& last, Workers& workers);
+
+/**
+ * @brief Mark each body whose support changed since the last step that was no replay, into Tick::stirred (docs/how-it-works.md, "Sleeping").
+ *
+ * @param tick     The step, which is no replay, after the narrowphase.
+ * @param joints   The step's joints.
+ * @param live     What that step found.
+ * @param replayed Whether a replay came between the two.
+ */
+void findStirred(Tick& tick, const std::vector<Joint>& joints, const StepContacts& live, bool replayed);
+
+/**
+ * @brief After the solve, mark the pairs that touched, and list them and their contacts that touched (docs/how-it-works.md, "What touches").
+ *
+ * @param tick      The step, solved, with its caller's bodies as they were handed in.
+ * @param replaying True in a replay, which lists no touching pair.
+ */
+void listTouches(Tick& tick, bool replaying);
+
+} // namespace Vkm::Physics
