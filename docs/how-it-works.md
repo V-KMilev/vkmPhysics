@@ -54,7 +54,7 @@ What held a body when it fell asleep is also what it wakes with, however long it
 
 ### Two shapes
 
-Each routine finds the contacts of two shapes and returns them in the same form: normals from A to B, depths of zero or more, or down to a margin below zero ([gaps](#gaps)), and at most `MAX_CONTACTS_PER_MANIFOLD` points. The solver therefore never needs to know the shapes. Each point lies halfway between the two surfaces, and the solver takes each body's lever arm to its own surface, half the depth to either side. Without that, friction would spin a thin body faster than its surface rolls.
+Each routine finds the contacts of two shapes and returns them in the same form: normals from A to B, depths of zero or more, or down to a margin below zero ([gaps](#gaps)), and at most `MAX_CONTACTS_PER_MANIFOLD` points. The solver therefore works on every manifold alike, whatever shapes gave it. Each point lies halfway between the two surfaces, and the solver takes each body's lever arm to its own surface, half the depth to either side. Without that, friction would spin a thin body faster than its surface rolls.
 
 - **Two boxes** (`contactBoxes`) are tested along the axes of their faces and along those between their edges (the separating axis test). A face is preferred to an edge unless the edge wins by more than a box that lies flat sinks into a face, at most `DEEPEST_SINK`, or the face keeps no point. A resting box therefore keeps its four points.
 - **A capsule and a box** (`contactCapsuleBox`) touch at both ends of where the capsule runs over the face, and at each corner of the face that the capsule holds.
