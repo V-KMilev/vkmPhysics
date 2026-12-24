@@ -44,7 +44,7 @@ struct HeldManifold {
 };
 
 /**
- * @brief Every pair a step found, with its contacts and what held them, kept for the next step to start from.
+ * @brief Every pair a step found, with its contacts and what held them, kept for the next step to start from and to see what changed.
  *
  * A replay does not bring back older contacts (docs/how-it-works.md, "A replay").
  */
@@ -53,8 +53,9 @@ struct StepContacts {
     std::vector<ContactManifold> manifolds;  ///< The manifolds of those pairs, in the same order
     std::vector<HeldManifold>    held;       ///< For each manifold, by the same index: what its contacts start this step from, and after the solve what they hand the next
 
-    std::vector<std::pair<uint64_t, uint64_t>> joints;      ///< Each joint as the ids of its bodies, packed by pairKey, and a hash of how it holds them and of where one of them stands still, sorted; not of a replay's step
-    uint64_t                                   serial = 0;  ///< The step's own number from the count of the meshes and the grids: what is written into a grid after the step has a higher one. 0 without a step
+    std::vector<std::pair<uint64_t, uint64_t>> joints;                        ///< Each joint as the ids of its bodies, packed by pairKey, and a hash of how it holds them and of where one of them stands still, sorted; not of a replay's step
+    glm::vec3                                  gravity = {0.0f, 0.0f, 0.0f};  ///< The step's
+    uint64_t                                   serial  = 0;                   ///< The step's own number from the count of the meshes and the grids: what is written into a grid after the step has a higher one. 0 without a step
 };
 
 /**

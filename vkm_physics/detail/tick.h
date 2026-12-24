@@ -205,7 +205,7 @@ struct Tick {
     std::vector<Touch>           touching;          ///< The pairs that touch; none in a replay
     std::vector<ContactManifold> touchingContacts;  ///< Of each manifold, the contacts that touch, which Stepper::manifolds() hands out
 
-    std::vector<uint8_t>                       stirred;        ///< For each body, whether what holds it changed since the last step that was no replay; none in a replay
+    std::vector<uint8_t>                       stirred;        ///< For each body, whether what holds it, or the gravity, changed since the last step that was no replay; none in a replay
     std::vector<uint8_t>                       pairKept;       ///< Scratch: for each pair of that step, whether the two still have a contact
     std::vector<std::pair<uint64_t, uint64_t>> jointsChanged;  ///< Scratch: the joints that only one of the two steps has, as StepContacts::joints
     std::vector<std::pair<uint32_t, uint32_t>> bodyById;       ///< Scratch: each body's id and index, sorted

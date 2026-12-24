@@ -73,7 +73,7 @@ The headers document every field and call, and [how it works](docs/how-it-works.
 `Stepper::step` finds where bodies touch, works out the pushes that keep them apart and the joints together, and moves every body by `dt` seconds. Inside, it cuts that time into shorter **sub-steps**, at least `MIN_SUB_STEPS`.
 
 - **A step changes the bodies in place.** A body's pose, its velocities and its sleep go in and come out. The game keeps them from step to step and may change them in between.
-- **The `Stepper` keeps only what the next step starts from:** the pushes that held each pair and each joint, and what stood still beside each body, to see when that changes. Call `forget` when the world is replaced by another.
+- **The `Stepper` keeps only what the next step starts from:** the pushes that held each pair and each joint, and what stood still beside each body and how gravity pulled, to see when that changes. Call `forget` when the world is replaced by another.
 - **What the step found is read after it,** from `manifolds()` and `touching()` ([contacts](#contacts)).
 - **A body has two names.** Within a step it is its index in `bodies`, which joints, contacts and touches use. From one step to the next it is its `id`.
 
@@ -93,7 +93,7 @@ Two numbers describe a surface. **Restitution** is how much a body bounces, from
 
 A **trigger** is a body that only senses what overlaps it. A body's layers decide which others it collides with (`layersCollide`).
 
-**Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, or when the game gives it a velocity.
+**Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, when gravity changes, or when the game gives it a velocity.
 
 **Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves.
 

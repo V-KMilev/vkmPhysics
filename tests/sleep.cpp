@@ -201,8 +201,8 @@ TEST("a body that starts to slide in the step it would have fallen asleep in sta
     REQUIRE(world[box].sleepTimer + world.params.dt >= SLEEP_DELAY);
     REQUIRE(!world[box].sleeping);
 
-    // Gravity tilts so that the box ends the step a quarter faster than rest allows. Speeding up from rest, it covers less than that in the step, so only its speed shows that it no longer rests.
-    world.params.gravity.x = 1.25f * SLEEP_SPEED / world.params.dt;
+    // A pull of its own sets in, so that the box ends the step a quarter faster than rest allows. Speeding up from rest, it covers less than that in the step, so only its speed shows that it no longer rests.
+    world[box].acceleration.x = 1.25f * SLEEP_SPEED / world.params.dt;
     world.step();
     CHECK(!world[box].sleeping);
 }
@@ -444,7 +444,7 @@ TEST("a body that is put elsewhere asleep sleeps on, and so does the one that la
     CHECK(world[PLANK].sleeping);
 }
 
-TEST("a body does not fall asleep on ground that rises, or on a rod that is shortened, too slowly to keep it awake") {
+TEST("a body does not fall asleep on ground that rises, on a rod that is shortened or under gravity that turns, too slowly to keep it awake") {
     World world;
     const uint32_t ground = world.floor();
     const uint32_t box    = restingBox(world);
@@ -464,6 +464,16 @@ TEST("a body does not fall asleep on ground that rises, or on a rod that is shor
         CHECK(!world[load].sleeping);
     }
     CHECK_NEAR(world[box].position.y, start + 90.0f * 2e-4f, 2e-3f);
+
+    // Friction holds the box while gravity leans over it.
+    World leaning;
+    leaning.floor();
+    const uint32_t held = restingBox(leaning);
+    for (int i = 0; i < 90; ++i) {
+        leaning.params.gravity.x += 2e-4f;
+        leaning.step();
+        CHECK(!leaning[held].sleeping);
+    }
 }
 
 TEST("a sleeping body wakes when a joint of it is taken away or set anew, when it is given another, and when what it hangs from is moved") {
@@ -532,6 +542,25 @@ TEST("a body asleep on a slope wakes and slides when the slope loses its frictio
     world.step(30);
     CHECK(!world[box].sleeping);
     CHECK(world[box].position.x < -0.1f);
+}
+
+TEST("a sleeping body wakes in the first step with another gravity that is no replay, and goes where it pulls") {
+    for (const int replays : {0, 3}) {
+        World world;
+        world.floor();
+        const uint32_t box = restingBox(world);
+        REQUIRE(stepsToSleep(world, box, 240) > 0);
+        world.step(5);
+        world.params.gravity   = -world.params.gravity;
+        world.params.replaying = true;
+        world.step(replays);
+        REQUIRE(world[box].sleeping);
+        world.params.replaying = false;
+        world.step();
+        CHECK(!world[box].sleeping);
+        world.step(30);
+        CHECK(world[box].position.y > 1.0f);
+    }
 }
 
 TEST("a still body set down against a sleeping one wakes it, and one that was there from the first step does not") {

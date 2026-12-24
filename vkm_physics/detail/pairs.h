@@ -37,7 +37,7 @@ void broadphase(Tick& tick);
 void narrowphase(Tick& tick, const StepContacts& last, Workers& workers);
 
 /**
- * @brief Mark each body whose support changed since the last step that was no replay, into Tick::stirred (docs/how-it-works.md, "Sleeping").
+ * @brief Mark each body whose support changed since the last step that was no replay, and every body when the gravity did, into Tick::stirred (docs/how-it-works.md, "Sleeping").
  *
  * @param tick     The step, which is no replay, after the narrowphase.
  * @param joints   The step's joints.

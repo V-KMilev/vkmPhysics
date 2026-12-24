@@ -21,7 +21,7 @@ It follows a step from start to end: [a step](#a-step), [the narrowphase](#the-n
 
 `Stepper::step` takes the caller's bodies, their parts and the joints, and moves them on by one fixed step of `dt` seconds. The bodies stay the caller's. A step reads their poses, their velocities and their sleep, and writes the new ones back.
 
-Between steps the `Stepper` keeps only what belongs to no single body. For each pair of bodies it keeps where they touched and the impulses that held them (`StepContacts`). For each joint it keeps the impulses that held it (`JointCache`). Beside them it keeps a hash of the still ground of each pair and of the settings of each joint, to see what changed ([sleeping](#sleeping)). It finds all of it again by the ids of the bodies and joints. `forget` drops it, for when the world is replaced by another.
+Between steps the `Stepper` keeps only what belongs to no single body. For each pair of bodies it keeps where they touched and the impulses that held them (`StepContacts`). For each joint it keeps the impulses that held it (`JointCache`). Beside them it keeps a hash of the still ground of each pair and of the settings of each joint, to see what changed ([sleeping](#sleeping)). It finds all of it again by the ids of the bodies and joints. Of the step itself it keeps the gravity, to see when that changes. `forget` drops it all, for when the world is replaced by another.
 
 A step does this, in order:
 
@@ -267,11 +267,12 @@ A body that has been at rest for `SLEEP_DELAY` can sleep. It falls asleep togeth
 - a body that it touched is gone, was moved off awake, or no longer collides with it,
 - a joint of it is gone, new or set anew, or holds it to a `Static` body, or a `Kinematic` one that stands still, that has another pose than before,
 - a surface that touches it runs unlike its own (`Body::surfaceVelocity`),
+- the gravity is not that of the last step (`StepParams::gravity`),
 - its caller gives one of its bodies a velocity or sets `sleeping` to false.
 
 A static body that stays as it was never wakes it, and neither does a trigger or a spin that `freezeRotation` drops. Sleeping bodies still have contacts, so a stack stays up. What its caller changes on a sleeping body itself, such as its mass or its `acceleration`, does not wake it, and neither does another angle for a joint to hold (`Joint::heldRotation`): set `sleeping` to false with the change.
 
-**The step finds what changed by comparing** each pair and each joint with those of the last step (`findStirred`). In a first step, and in the one after `forget`, there is nothing to compare with, so bodies that are handed in asleep sleep on. The pose of a `Dynamic` body does not count: one that its caller puts elsewhere asleep, as a network correction may, sleeps on, and so does what lay on it. Either wakes only when nothing holds it any more, or when a still body touches it that was not beside it before. After `HeightGrid::write`, a body beside the changed squares sleeps on where one call wrote every region changed since the last step. A second call may wake it too. Ground or a joint that changes also starts the rest of an awake body anew, so nothing falls asleep on ground that rises, or on a rod that is shortened, too slowly to keep it awake.
+**The step finds what changed by comparing** each pair, each joint and its gravity with those of the last step (`findStirred`). In a first step, and in the one after `forget`, there is nothing to compare with, so bodies that are handed in asleep sleep on. The pose of a `Dynamic` body does not count: one that its caller puts elsewhere asleep, as a network correction may, sleeps on, and so does what lay on it. Either wakes only when nothing holds it any more, or when a still body touches it that was not beside it before. After `HeightGrid::write`, a body beside the changed squares sleeps on where one call wrote every region changed since the last step. A second call may wake it too. Ground, a joint or gravity that changes also starts the rest of an awake body anew, so nothing falls asleep on ground that rises, on a rod that is shortened or under gravity that turns, too slowly to keep it awake.
 
 A body with `canSleep` set to false never rests, and keeps its island awake.
 
@@ -293,7 +294,7 @@ A step that carries the body out of the domain, past `MAX_EXTENT` or `MAX_SPEED`
 
 ## A replay
 
-A networked game sometimes takes steps again from an earlier state, when its server disagrees about what happened. `StepParams::replaying` marks such a step. The step then reports no touching pair, counts no rest and puts nothing to sleep, because all of that was decided when the step first ran. Where what holds a sleeping body changed, the next step that is no replay wakes it, by a comparison with the last one before the replay. A body that another program simulates makes no pair with another body that the step cannot push, which is a `Static` or `Kinematic` one or another of its kind, unless one of the two is a trigger.
+A networked game sometimes takes steps again from an earlier state, when its server disagrees about what happened. `StepParams::replaying` marks such a step. The step then reports no touching pair, counts no rest and puts nothing to sleep, because all of that was decided when the step first ran. Where what holds a sleeping body changed, or the gravity, the next step that is no replay wakes it, by a comparison with the last one before the replay. A body that another program simulates makes no pair with another body that the step cannot push, which is a `Static` or `Kinematic` one or another of its kind, unless one of the two is a trigger.
 
 What the `Stepper` carries from the last step is not taken back to the earlier state. To a replay it is only the solver's first guess, so it ends very near the steps it repeats but not on the same bits.
 

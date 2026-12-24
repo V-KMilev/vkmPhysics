@@ -195,7 +195,7 @@ void buildIslands(Tick& tick) {
         }
     }
 
-    // One awake body wakes its whole island, and so does one whose support changed. That one rests anew even when it is awake, or it would fall asleep on ground that moves too slowly to keep it awake.
+    // One awake body wakes its whole island, and so does a stirred one. That one rests anew even when it is awake, or it would fall asleep on ground that moves, or under gravity that turns, too slowly to keep it awake.
     for (uint32_t k = 0; k < count; ++k) {
         if (!isIslandMember(tick, k)) continue;
         if (tick.stirred[k]) tick.bodies[k].sleepTimer = 0.0f;

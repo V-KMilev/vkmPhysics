@@ -138,7 +138,7 @@ Body coasted(const Body& body, const std::vector<Part>& parts, const StepParams&
 /**
  * @brief Moves a caller's bodies on, one step at a time.
  *
- * Between steps it keeps only the last step's contacts, impulses and joints, from which the next step starts and sees what changed.
+ * Between steps it keeps only the last step's contacts, impulses, joints and gravity, from which the next step starts and sees what changed.
  */
 class Stepper {
     public:

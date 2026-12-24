@@ -396,6 +396,7 @@ void prepare(
     }
 
     tick.stirred.assign(bodies.size(), 0);
+    tick.contacts.gravity = params.gravity;
 
     // Every tie is broken by id, and what a step hands the next is found by it.
     [[maybe_unused]] uint32_t shared = 0;

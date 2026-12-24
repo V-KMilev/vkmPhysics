@@ -619,6 +619,8 @@ void findStirred(Tick& tick, const std::vector<Joint>& joints, const StepContact
     // With no step to compare with, nothing changed.
     if (live.serial == 0) return;
 
+    if (tick.contacts.gravity != live.gravity) tick.stirred.assign(tick.ids.size(), 1);
+
     if (replayed) matchPairs(tick, live);
     tick.bodyById.clear();
     stirOnGround(tick, live);
