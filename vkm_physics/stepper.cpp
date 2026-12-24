@@ -588,15 +588,6 @@ Unfit carriedOut(const Body& body, const Part* own, const AABB& local) {
     return Unfit::None;
 }
 
-// A quick and safe test before carriedOut, by one sphere around the body's origin, which holds the body's bound. Only rounding can make the two disagree: each rounding moves a number by at most half a float's epsilon, and the two round a speed at most 50 times between them, 10 here and 40 where carriedOut turns the velocities and adds the spin at each corner, and a place fewer.
-bool surelyInside(const Body& body, const BodyFrame& frame) {
-    const float slack   = 1.0f - 50.0f * 0.5f * std::numeric_limits<float>::epsilon();
-    const float around  = glm::length(frame.model.center) + frame.reach;
-    const glm::vec3 far = glm::abs(body.position) + around;
-    const float fastest = glm::length(body.linearVelocity) + glm::length(body.angularVelocity) * around;
-    return std::max({far.x, far.y, far.z}) <= MAX_EXTENT * slack && fastest <= MAX_SPEED * slack;
-}
-
 // Whether a body is fit by itself, whatever the step's gravity.
 Unfit unfitAlone(const Body& body, const std::vector<Part>& parts) {
     if (body.id == NO_BODY) return Unfit::NoId;
@@ -782,7 +773,7 @@ Body coasted(const Body& body, const std::vector<Part>& parts, const StepParams&
     const int whole = static_cast<int>(steps);
     for (int step = 0; step < whole; ++step) {
         coastStep(ahead, frame, params, 1.0f);
-        if (!surelyInside(ahead, frame) && carriedOut(ahead, own, bounds) != Unfit::None) return ahead;
+        if (carriedOut(ahead, own, bounds) != Unfit::None) return ahead;
     }
     const float share = steps - static_cast<float>(whole);
     if (share > 0.0f) coastStep(ahead, frame, params, share);
