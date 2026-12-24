@@ -379,6 +379,8 @@ TEST("a body asleep on two supports wakes when one of them goes, moves or change
         {Motion::Static,  taken},
         {Motion::Static,  sensed},
         {Motion::Static,  [](World& world) { world[POST].position.y -= 0.3f; }},
+        // Only the sign of its height changes, of the body's and of its box's alike.
+        {Motion::Static,  [](World& world) { world[POST].position.y *= -1.0f; }},
         {Motion::Static,  [](World& world) { world[POST].position.x += 2.0f; }},
         {Motion::Static,  [](World& world) { world[POST].collides = false; }},
         {Motion::Static,  [](World& world) { world[POST].collidesWith = 0; }},
@@ -408,6 +410,25 @@ TEST("a body asleep on two supports wakes when one of them goes, moves or change
             CHECK(!world[PLANK].sleeping);
             world.step(30);
             CHECK(tiltDegrees(world[PLANK]) > 5.0f);
+        }
+    }
+}
+
+TEST("a body asleep on a block wakes whatever height the block is raised to") {
+    // Heights half a meter apart, as a game that builds with blocks has them, differ in a few high bits of a float alone.
+    const glm::vec3 half(5.0f);
+    const auto height = [](int step) { return 0.5f * static_cast<float>(step); };
+    for (int from = -8; from <= 8; ++from) {
+        for (int to = from + 1; to <= 8; ++to) {
+            World world;
+            const uint32_t block = world.floor(height(from) + half.y, half);
+            const uint32_t crate = restingBox(world, glm::vec3(0.0f, height(from) + half.y + 0.4999f, 0.0f));
+            world[crate].sleeping = true;
+            world.step(2);
+            REQUIRE(world[crate].sleeping);
+            world[block].position.y = height(to);
+            world.step();
+            CHECK(!world[crate].sleeping);
         }
     }
 }

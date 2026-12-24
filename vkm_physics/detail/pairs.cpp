@@ -37,11 +37,12 @@ void forEachMeshPart(const Tick& tick, const ColliderProxy& proxy, Fn&& fn) {
 constexpr uint64_t FNV1A_OFFSET_BASIS = 14695981039346656037ull;
 constexpr uint64_t FNV1A_PRIME        = 1099511628211ull;
 
-// A 64-bit FNV-1a hash that takes a whole word at a time. Compared only within one run of the program.
+// A 64-bit FNV-1a hash that takes a whole word at a time. The shift mixes the high bits down, as a multiplication carries a bit only upward. It is compared only within one run of the program.
 uint64_t hashWords(const uint64_t* words, size_t count, uint64_t hash) {
     for (size_t i = 0; i < count; ++i) {
         hash ^= words[i];
         hash *= FNV1A_PRIME;
+        hash ^= hash >> 32;
     }
     return hash;
 }
