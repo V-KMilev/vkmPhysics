@@ -93,7 +93,7 @@ One case falls through: a body that is placed with its center behind the face, a
 ### What never collides
 
 - Two parts made of triangles never collide. They are level geometry, and no `Dynamic` body may have one.
-- A trigger does not sense a `Static` body, or it would report the floor under it in every step.
+- A trigger does not sense a `Static` body, or it would report the floor under it in every step. It senses what overlaps it as a step begins, so a body that crosses it within one step passes unseen. One made of triangles is hollow: it senses what touches its surface, not what lies wholly inside.
 - Two bodies that are static or kinematic make no pair, unless one is a trigger. `touching()` never names such a pair.
 
 Two separate boxes side by side have a real edge between them, on which a fast body can bump. The triangles of one mesh have no such edge, because they push only out of their faces. A floor is therefore best made as one mesh or one height grid.
@@ -213,7 +213,7 @@ The limit exists because a contact is found once a step. A corner that has just 
 
 Contacts are found where the bodies are when the step begins. A small body that is fast enough to cross a thin floor in one step would be past it without ever touching it. After the solve, the step therefore follows the fast bodies along their move and stops those that would pass through a surface. This is the **fast-body hold**.
 
-It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one.
+It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one, nor does it let a trigger sense what crossed it.
 
 ### The skeleton and the core
 
