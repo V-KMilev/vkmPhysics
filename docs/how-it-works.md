@@ -140,7 +140,7 @@ Each pass solves every joint and then every contact, so where a joint and a surf
 
 **Contacts are found once a step and then follow their bodies.** In each sub-step the depth changes as the bodies move, the lever arms turn with them, and how hard each body is to move at each contact is worked out again at the new pose. On a capsule, only the arm to the segment inside it turns, so the contact stays below a ball or a capsule that rolls. Travel and turn are summed from the start of the step and added to the pose once at its end, because adding them in every sub-step would round the pose each time.
 
-The stiffness of the springs and the thresholds are constants in the code and not settings. Two programs that step the same bodies must use the same ones, and a wrong stiffness looks like a bug in the physics.
+The stiffness of a contact's spring and the thresholds are constants in the code and not settings. Two programs that step the same bodies must use the same ones, and a wrong stiffness looks like a bug in the physics.
 
 ### What keeps a stack standing
 
