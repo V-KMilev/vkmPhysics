@@ -42,7 +42,7 @@ A step writes an in-and-out field of a body only when it has a new value for it,
 
 ## The narrowphase
 
-The pairs are cut into chunks of `NARROWPHASE_CHUNK_PAIRS`, which run on the caller's `Workers`. Each chunk writes only to a `NarrowphaseChunk` of its own, and the chunks are then joined in the order of the pairs. The result is the same to the bit on any number of threads.
+The pairs are cut into chunks of `NARROWPHASE_CHUNK_PAIRS`, which run on the caller's `Workers`. Each chunk writes only to its own pairs and to a `NarrowphaseChunk` of its own, and the chunks are then joined in the order of the pairs. The result is the same to the bit on any number of threads.
 
 ### Pairs at rest
 
