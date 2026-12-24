@@ -7,7 +7,7 @@ It follows a step from start to end: [a step](#a-step), [the narrowphase](#the-n
 ## The words this page uses
 
 - **A contact** is a point where two bodies touch, or may touch within the step ([gaps](#gaps)). Its **normal** is the direction straight out of the surface there, from body A to body B. Its **depth** is how far the two overlap, and below zero how far apart they lie.
-- **A manifold** is the set of contacts between one part and another, at most four. A crate on a floor has one manifold, with a contact at each corner of its lower face.
+- **A manifold** is a set of contacts between one part and another, at most four. A crate on a floor has one manifold, with a contact at each corner of its lower face.
 - **An impulse** is a push times the time it lasts. It changes a body's velocity at once, by the impulse over the mass. The solver works with impulses only.
 - **A lever arm** is the way from a body's center of mass to the point where something pushes it. The longer it is, the more the push turns the body.
 - **Inertia** is for turning what mass is for moving. A thin rod has little of it about its length and much across it.
