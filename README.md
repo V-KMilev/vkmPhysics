@@ -166,7 +166,7 @@ Add the repository as a submodule:
 git submodule add https://github.com/V-KMilev/vkmPhysics.git modules/vkmPhysics
 ```
 
-Then `add_subdirectory` it, after the two targets it needs and does not bring: `glm`, whose types are in its API, and `vkm_log`, which it asserts and logs through. The build stops and says so when one of them is missing. Link `vkm_physics`, a static library that can also be linked into a shared library of your own. Include headers by the library's folder, and find everything in `Vkm::Physics`:
+Then `add_subdirectory` it, after the two targets it needs and does not bring: `glm`, whose types are in its API, and `vkm_log` of [vkmLog](https://github.com/V-KMilev/vkmLog), which it asserts and logs through. The build stops and says so when one of them is missing. Link `vkm_physics`, a static library that can also be linked into a shared library of your own. Include headers by the library's folder, and find everything in `Vkm::Physics`:
 
 ```cpp
 #include "vkm_physics/stepper.h"
