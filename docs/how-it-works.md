@@ -405,7 +405,7 @@ A scene is drawn from a **seed**, a number that always gives the same scene, so 
 
 ## Why at least four sub-steps
 
-`MIN_SUB_STEPS` is set by the length of a sub-step, and keeps the promise about a bounce with room. A step may turn a body by up to `MAX_TURN`, and its sub-steps share that turn. The contact of a bounce is found as the step begins, so the more a sub-step turns the body, the less of the bounce a corner keeps. Two sub-steps only just keep the 0.9 that the domain promises.
+`MIN_SUB_STEPS` is set by the length of a sub-step, and keeps the promise about a bounce with room. A step may turn a body by up to `MAX_TURN`, and its sub-steps share that turn. The contact of a bounce is found as the step begins, so the more a sub-step turns the body, the less of the bounce a corner keeps. With two, a few landings on a corner keep less than the 0.9 that the domain promises.
 
 **The length of a sub-step decides it.** At four it is at most a quarter of `MAX_DT`, 1/240 s. `MAX_JOINT_LOAD` and the spring of a contact are stated for that length. With fewer sub-steps in a step of `MAX_DT`, chains at `MAX_JOINT_LOAD` made energy, pendulums stretched their joints, and boxes in a cradle stayed too deep. All of it went away at the same count in a step a quarter as long.
 
