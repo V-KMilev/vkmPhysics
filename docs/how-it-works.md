@@ -118,9 +118,9 @@ The solver finds the impulses that keep bodies from passing into each other and 
 
 ### Islands on threads
 
-No contact or joint joins two islands, so each island is solved alone, on the caller's `Workers`, the largest first. The bodies the solve does not move, static, kinematic or asleep, belong to no island, and several islands may touch one. So each island works in arrays of its own (`IslandWork`): copies of its bodies, of the bodies it touches that the solve does not move, and of its manifolds and joints. It writes back only its own bodies, manifolds and joints, never what it shares. A kinematic body is moved through the sub-steps in each copy, so every island sees it come nearer as the others do.
+No contact or joint joins two islands, so each island is solved alone, on the caller's `Workers`, the largest first. The bodies the solve does not move, static, kinematic or asleep, are in none that is solved, and several islands may touch one. So each island works in arrays of its own (`IslandWork`): copies of its bodies, of the bodies it touches that the solve does not move, and of its manifolds and joints. It writes back only its own bodies, manifolds and joints, never what it shares. A kinematic body is moved through the sub-steps in each copy, so every island sees it come nearer as the others do.
 
-An island's result does not depend on the others, so the step's result is the same to the bit in any order and on any number of threads. A body that no island holds is left as the step prepared it: nothing after the solve reads the pose of a body the solve does not move.
+An island's result does not depend on the others, so the step's result is the same to the bit in any order and on any number of threads. A body in none of them is left as the step prepared it: nothing after the solve reads the pose of a body the solve does not move.
 
 The cost of an island grows with its bodies, contact points and joints. An island with no contact and no joint only moves its bodies, each alone, so all such islands are solved as one: a world of lone bodies costs one job. The others are handed to the `Workers` one index each, the largest first, so the last to finish is a small one. Pieces sized by measured time would not help: the caller solves the first, largest island alone before it knows how long one takes.
 
