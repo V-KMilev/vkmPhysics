@@ -401,7 +401,7 @@ A step may add these amounts to the energy of a scene:
 
 `tests/domain.cpp` draws whole scenes at random, at and near every corner of the domain, and checks what a step promises after each of their steps. It uses only the geometry of the scene and the numbers on this page, never what the library reports. These runs are called the **sweeps**. There are six kinds of scene: a body that is dropped, a fast one, one that rests on another or in a cradle, one that hangs on a joint, a chain, and a stack or a row that is struck.
 
-A scene is drawn from a **seed**, a number that always gives the same scene, so a scene that fails can be run again. CI runs a fixed set of seeds of each kind at 4 and at 16 sub-steps, fewer under a sanitizer, together with the scenes that once failed. `VKM_PHYSICS_SWEEP="<first> <count>"` runs other seeds, and `VKM_PHYSICS_SWEEP_SUB_STEPS="<count>"` runs them at another number of sub-steps, below `MIN_SUB_STEPS` only in a build without asserts. `tests/step.cpp` checks that `unfit` refuses each limit exactly at its edge.
+A scene is drawn from a **seed**, a number that always gives the same scene, so a scene that fails can be run again. CI runs a fixed set of seeds of each kind at 4 and at 16 sub-steps, fewer under a sanitizer, together with the scenes that once failed. `VKM_PHYSICS_SWEEP="<first> <count>"` runs other seeds, and `VKM_PHYSICS_SWEEP_SUB_STEPS="<count>"` runs them at another number of sub-steps, `MIN_SUB_STEPS` or more. `tests/step.cpp` checks that `unfit` refuses each limit exactly at its edge.
 
 ## Why at least four sub-steps
 
