@@ -14,7 +14,7 @@ It follows a step from start to end: [a step](#a-step), [the narrowphase](#the-n
 - **Restitution** is how much of its speed a body keeps in a bounce, from 0 for nothing to 1 for all of it.
 - **Friction** is how hard two surfaces resist sliding on each other. Its push is at most the friction coefficient times the push along the normal. In every direction along the surface that limit is the same, which makes a cone around the normal, the **friction cone**.
 - **A body's pull** is gravity times the body's `gravityScale`, plus its own `acceleration`.
-- **A body's sink** is how deep it lies in its floor when it is at rest. A contact acts as a stiff spring, so a body at rest always sinks a fraction of a millimeter.
+- **A body's sink** is how deep it lies in its floor when it is at rest. A contact acts as a stiff spring, so a body at rest always sinks a little ([how deep](#how-deep-a-body-sinks)).
 - **An island** is a group of `Dynamic` bodies that contacts and joints connect to each other.
 
 ## A step
