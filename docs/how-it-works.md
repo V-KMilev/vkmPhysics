@@ -146,7 +146,7 @@ The stiffness of a contact's spring and the thresholds are constants in the code
 
 A stack of crates needs three things, and starts to lean when one is missing:
 
-- **The warm start.** The first sub-step of a step starts from the impulses of the last step, each sub-step taking its share. A new contact takes those of the nearest old contact of its pair within `MATCH_RADIUS_SQ`, on whichever body it moved less. The old contacts are sorted along x on each body, so a new one looks only at those near it, and a pair with many contacts costs no more than sorting them. What a step reports as `Contact::normalImpulse`, and what it carries on, is the sum over its sub-steps. A pair that came in fast enough to bounce starts without them, because the push of a landing would throw it apart again.
+- **The warm start.** The first sub-step of a step starts from the impulses of the last step, each sub-step taking its share. A new contact takes those of the nearest old contact of its pair within `MATCH_RADIUS_SQ`, on whichever body it moved less. The old contacts are sorted along x on each body, so a new one looks only at those near it, and a pair with many contacts costs no more than sorting them. What a step reports as `Contact::normalImpulse` is the sum over its sub-steps, and what it carries on is that sum without the push of a bounce. A manifold that came in fast enough to bounce starts from its bounce alone, because the push of a landing would throw it apart again.
 - **The order of a sub-step**, which is solve, move, relax.
 - **Friction along two fixed axes of the surface**, limited together to the friction cone. With a single impulse along the sliding direction, that direction would flip in every pass and shake the stack.
 
