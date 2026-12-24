@@ -110,7 +110,7 @@ A point that bounces came in faster than `RESTITUTION_THRESHOLD`, a speed that c
 
 ### What touches
 
-A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell.
+A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other.
 
 ## The solver
 

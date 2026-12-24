@@ -32,7 +32,7 @@ struct ContactManifold {
 struct Touch {
     uint32_t  a      = 0;                            ///< Index in the step's bodies, of the one with the lower id
     uint32_t  b      = 0;                            ///< Index of the other body
-    glm::vec3 point  = glm::vec3(0.0f);              ///< Where the two struck hardest: of their contacts that touched, the one they approached fastest at, the first of equals
+    glm::vec3 point  = glm::vec3(0.0f);              ///< Where the two struck hardest: of their contacts that touched, the one they approached fastest at, the first of equals. With a trigger, the first contact found
     glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);  ///< The normal there, from a to b
     float     speed  = 0.0f;                         ///< How fast the two approached there along the normal before the solve, m/s, zero or more
 };

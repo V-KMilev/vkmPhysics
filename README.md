@@ -118,7 +118,7 @@ After a step, `manifolds()` says where bodies touched. A **manifold** is where o
 - its **normal**, the direction straight out of the surface, from body A to body B,
 - its **impulse**, which is how hard the step pushed there: a force times the time it acts.
 
-`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here.
+`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here, with the first point the step finds.
 
 More: [the narrowphase](docs/how-it-works.md#the-narrowphase).
 
