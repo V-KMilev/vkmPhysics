@@ -846,6 +846,8 @@ void Stepper::forget() {
     m_state->last.serial = 0;
     m_state->live.serial = 0;
     m_state->jointCache.clear();
+    m_state->tick.touching.clear();
+    m_state->tick.touchingContacts.clear();
 }
 
 const std::vector<ContactManifold>& Stepper::manifolds() const {

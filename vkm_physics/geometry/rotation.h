@@ -17,7 +17,7 @@ namespace Vkm::Physics {
 glm::vec3 rotationBetween(const glm::quat& from, const glm::quat& to);
 
 /**
- * @brief Turn @p rotation by @p spin for @p seconds, by the whole angle however large.
+ * @brief Turn @p rotation by @p spin for @p seconds, by the whole angle, up to 3200 radians.
  *
  * It uses polynomials and not the C library's sine, so that every build returns the same bits.
  *

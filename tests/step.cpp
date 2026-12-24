@@ -431,7 +431,11 @@ TEST("after forget() a step is the one that a new Stepper would take") {
     fresh.parts  = forgot.parts;
     fresh.joints = forgot.joints;
 
+    REQUIRE(!forgot.stepper.manifolds().empty());
+    REQUIRE(!forgot.stepper.touching().empty());
     forgot.stepper.forget();
+    CHECK(forgot.stepper.manifolds().empty());
+    CHECK(forgot.stepper.touching().empty());
     forgot.step();
     kept.step();
     fresh.step();

@@ -1073,7 +1073,7 @@ Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float mar
     const bool fromSide = overEdge && !over;
     if (reached && !fromSide) return Meeting::Face;
 
-    // The distance from the triangle to the box, or to the segment of a round shape, on which GJK converges faster than on its surface. For a shape from the side it is to the skeleton: does its core touch the face from in front (shapes.h)?
+    // The distance from the triangle to the box, or to the segment of a round shape, on which GJK converges faster than on its surface. For a shape from the side it is to the skeleton: does its core touch the face from in front (CORE_SIZE, part.h)?
     BoxShape held = shape.box;
     held.center   = glm::vec3(0.0f);
     const glm::vec3& half = shape.box.halfExtents;

@@ -102,7 +102,7 @@ Unfit unfit(const StepParams& params);
  * @param body   Its parts are a run of @p parts.
  * @param parts  The step's parts.
  * @param params Its gravity counts for a Dynamic body.
- * @return The first reason found, from NoId to PulledTooHard, or None. Numbers that the step does not read are not checked.
+ * @return The first reason found, from NoId to PulledTooHard, or None. A Static body's linearVelocity and angularVelocity, a spin that freezeRotation drops and the mass of a body that is not Dynamic are not read, and not checked.
  */
 Unfit unfit(const Body& body, const std::vector<Part>& parts, const StepParams& params);
 
@@ -170,9 +170,9 @@ class Stepper {
         );
 
         /**
-         * @brief Forget the last step's pairs and joints.
+         * @brief Forget the last step, so that the next one starts as a new Stepper's first does.
          *
-         * Call it when the ids name other bodies than before.
+         * Until then manifolds() and touching() are empty. Call it when the ids name other bodies than before.
          */
         void forget();
 
