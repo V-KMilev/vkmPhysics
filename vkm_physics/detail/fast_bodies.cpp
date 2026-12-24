@@ -196,7 +196,7 @@ bool impactAt(
     // No point moves further than travel, each search step closes at least ADVANCE_SLACK - ROOT_SLACK of it, and each halving half of what is left: that bounds both counts. A search that runs out counts as met where it got to.
     const float travel = std::max(glm::length(advance.move.by) + advance.spun, ROOT_SLACK);
     const int steps     = 2 + static_cast<int>(std::ceil(travel / (ADVANCE_SLACK - ROOT_SLACK)));
-    const int rootSteps = 2 + 2 * static_cast<int>(std::ceil(std::log2(travel / ROOT_SLACK)));
+    const int rootSteps = 2 + 2 * (std::ilogb(travel / ROOT_SLACK) + 1);
     float t1 = 0.0f;
     for (int i = 0; i < steps; ++i) {
         // The last step ended just short of the gap, so an overlap here can only come from rounding.
@@ -539,7 +539,7 @@ void holdFastBodies(Tick& tick, float dt) {
     }
     if (cores.empty()) return;
 
-    // The move as the barrier sees it: when its caller moved the barrier, the start of the move is carried along with it. Only the earliest touch counts, so the order of the barriers does not matter.
+    // The move as the barrier sees it: when its caller moved the barrier, the start of the move is carried along with it.
     const auto meet = [&](CoreRun& run, uint32_t barrier) {
         const ColliderProxy& other = tick.proxies[barrier];
         if (!other.bounds.overlaps(run.swept) || !collides(tick, tick.proxies[run.proxy], other)) return;
@@ -579,19 +579,20 @@ void holdFastBodies(Tick& tick, float dt) {
         }
     };
 
-    // Both lists are sorted along the broadphase's axis. Two that overlap on it are found from the one that starts first, the barrier when both start together.
+    // Both lists are sorted along the broadphase's axis. Two that overlap on it are found from the one that starts first, the barrier when both start together. Only the earliest touch counts, but each search goes no further than the last hold, which shows in the last digits: so barriers that start together go by id.
     const int axis = tick.axis;
     std::vector<uint32_t>& order = tick.coreOrder;
     order.resize(cores.size());
     for (uint32_t c = 0; c < order.size(); ++c) order[c] = c;
     const auto coreStart = [&](uint32_t c) { return cores[c].swept.min[axis]; };
     const auto barrierStart = [&](uint32_t b) { return tick.proxies[b].bounds.min[axis]; };
+    const auto idOf = [&](uint32_t b) { return tick.ids[tick.proxies[b].body]; };
     std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
         return std::make_pair(coreStart(a), a) < std::make_pair(coreStart(b), b);
     });
     std::vector<uint32_t>& barriers = tick.barriers;
     std::sort(barriers.begin(), barriers.end(), [&](uint32_t a, uint32_t b) {
-        return std::make_pair(barrierStart(a), a) < std::make_pair(barrierStart(b), b);
+        return std::make_pair(barrierStart(a), idOf(a)) < std::make_pair(barrierStart(b), idOf(b));
     });
     size_t first = 0;
     for (const uint32_t barrier : barriers) {

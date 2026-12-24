@@ -33,3 +33,8 @@ vkm_test_consumer("vkm_physics: a project can add the library, and is told when 
 vkm_test_calls("vkm_physics: the library calls Tracy only when its profiler is on" ${PROJECT_NAME} "[Tt]racy"
     CALLED ${VKM_PHYSICS_PROFILER}
 )
+# A math library may round each of these its own way (docs/how-it-works.md, "Determinism").
+vkm_test_calls("vkm_physics: the library calls no function whose last bits differ from one math library to another" ${PROJECT_NAME}
+    "^(sin|cos|sincos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|exp2|expm1|log|log2|log10|log1p|pow|cbrt|hypot)[fl]?$"
+    CALLED OFF
+)

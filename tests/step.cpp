@@ -188,6 +188,39 @@ TEST("the order in which bodies and joints are handed in does not change the res
     CHECK(fingerprint(inOrder.bodies, {}) == fingerprint(shuffled.bodies, {}));
 }
 
+TEST("a fast body lands on the seam of two tiles at the same bits in whatever order the tiles are handed in") {
+    // The two begin at the same place along the axis that the step sorts them by, so only their ids set them apart.
+    std::mt19937 random(1);
+    const auto between = [&](float low, float high) { return low + (high - low) * static_cast<float>(random() % 10001) * 1e-4f; };
+    for (int thrown = 0; thrown < 300; ++thrown) {
+        World world;
+        for (const float side : {-5.0f, 5.0f}) {
+            Body tile;
+            tile.motion   = Motion::Static;
+            tile.position = glm::vec3(0.0f, -0.5f, side);
+            world.add(tile, {boxPart(glm::vec3(10.0f, 0.5f, 5.0f))});
+        }
+        const float size = between(0.03f, 0.1f);
+        const Part shapes[] = {capsulePart(size, 0.0f), boxPart(size * glm::vec3(1.0f, 0.6f, 0.8f)), capsulePart(0.4f * size, 2.0f * size)};
+        const float speed = between(15.0f, 80.0f);
+        Body body;
+        body.linearVelocity  = speed * glm::normalize(glm::vec3{between(-0.5f, 0.5f), -1.0f, between(-0.5f, 0.5f)});
+        body.angularVelocity = glm::vec3{between(-20.0f, 20.0f), between(-20.0f, 20.0f), between(-20.0f, 20.0f)};
+        body.rotation        = glm::normalize(glm::quat{between(0.1f, 1.0f), between(-1.0f, 1.0f), between(-1.0f, 1.0f), between(-1.0f, 1.0f)});
+        // It reaches the seam within the first step.
+        body.position = -body.linearVelocity * (between(0.2f, 0.9f) * world.params.dt);
+        world.add(body, {shapes[thrown % 3]});
+
+        World swapped;
+        swapped.bodies = world.bodies;
+        swapped.parts  = world.parts;
+        std::swap(swapped.bodies[0], swapped.bodies[1]);
+        world.step(5);
+        swapped.step(5);
+        CHECK(fingerprint(world.bodies) == fingerprint(swapped.bodies));
+    }
+}
+
 TEST("a step on several threads gives the same result as on one, to the bit") {
     World           serial;
     World           threaded;
