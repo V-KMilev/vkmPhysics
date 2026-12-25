@@ -180,7 +180,7 @@ class Stepper {
         const std::vector<ContactManifold>& manifolds() const;
 
         /**
-         * @brief The pairs that touched in the last step.
+         * @brief The pairs that touched in the last step, with each fast body that crossed a trigger within it (docs/how-it-works.md, "What a fast body crosses").
          *
          * Empty after a replay.
          */

@@ -337,6 +337,7 @@ void prepare(
     tick.proxies.clear();
     tick.proxyOf.clear();
     tick.barriers.clear();
+    tick.triggers.clear();
     tick.shapeBoxes.clear();
     tick.shapeBoxBounds.clear();
     tick.shapeCapsules.clear();
@@ -391,6 +392,7 @@ void prepare(
             if ((frame.invMass == 0.0f || !body.simulated) && !proxy.trigger) {
                 tick.barriers.push_back(tick.proxyOf[k]);
             }
+            if (proxy.trigger) tick.triggers.push_back(tick.proxyOf[k]);
             tick.proxies.push_back(proxy);
         }
     }
@@ -823,6 +825,8 @@ void Stepper::step(
     holdFastBodies(tick, params.dt);
 
     listTouches(tick, params.replaying);
+
+    if (!params.replaying) listCrossings(tick);
 
     publish(tick, bodies, params);
 

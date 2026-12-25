@@ -567,6 +567,295 @@ TEST("a fast body is stopped only by what it collides with and cannot push") {
     (void)sensedPlate;
 }
 
+TEST("a trigger senses a body that crosses it once, however fast, where the body enters it") {
+    for (const float speed : {5.0f, 30.0f, 90.0f, 300.0f}) {
+        int unseen = 0;
+        int again  = 0;
+        int offIt  = 0;
+        for (int start = 0; start < 50; ++start) {
+            World world;
+            Body plate;
+            plate.motion  = Motion::Static;
+            plate.trigger = true;
+            const uint32_t trigger = world.add(plate, {boxPart(glm::vec3(0.05f, 1.0f, 1.0f))});
+            const float step = speed * world.params.dt;
+            const uint32_t ball = bullet(world, glm::vec3(-1.0f - step * start / 50.0f, 0.2f, 0.0f), glm::vec3(speed, 0.0f, 0.0f));
+
+            int  times = 0;
+            bool was   = false;
+            while (world[ball].position.x < 1.0f) {
+                const float from = world[ball].position.x;
+                world.step();
+                const bool now = touches(world, trigger, ball);
+                times += now && !was;
+                was = now;
+                if (now && from < -0.11f && world[ball].position.x > 0.11f) {
+                    const Touch& touch = world.stepper.touching()[0];
+                    offIt += std::fabs(touch.point.x) > 0.051f || std::fabs(touch.point.y - 0.2f) > 0.01f;
+                    offIt += touch.a != trigger || std::fabs(touch.speed - speed) > 0.01f * speed || touch.normal.x > -0.99f;
+                }
+            }
+            unseen += times == 0;
+            again  += times > 1;
+        }
+        CHECK(unseen == 0);
+        CHECK(again == 0);
+        CHECK(offIt == 0);
+    }
+}
+
+TEST("a trigger senses a fast body that ends a step in it only when the next step begins") {
+    World world;
+    Body plate;
+    plate.motion  = Motion::Static;
+    plate.trigger = true;
+    const uint32_t trigger = world.add(plate, {boxPart(glm::vec3(0.05f, 1.0f, 1.0f))});
+    const uint32_t ball    = bullet(world, glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(60.0f, 0.0f, 0.0f));
+    world.step();
+    CHECK_NEAR(world[ball].position.x, 0.0f, 1e-4f);
+    CHECK(!touches(world, trigger, ball));
+    world.step();
+    CHECK(touches(world, trigger, ball));
+    world.step();
+    CHECK(!touches(world, trigger, ball));
+}
+
+TEST("a fast body senses and is sensed only where both may, up to where a wall holds it, and never in a replay") {
+    World world;
+    const auto lane = [&](float z, Motion motion, bool trigger) {
+        Body plate;
+        plate.motion       = motion;
+        plate.trigger      = trigger;
+        plate.position     = glm::vec3(0.0f, 0.0f, z);
+        plate.gravityScale = 0.0f;
+        return world.add(plate, {boxPart(glm::vec3(1.0f, 0.01f, 1.0f))});
+    };
+    const uint32_t standing = lane(0.0f, Motion::Static, true);
+    const uint32_t driven   = lane(3.0f, Motion::Kinematic, true);
+    const uint32_t loose    = lane(6.0f, Motion::Dynamic, true);
+    const uint32_t ignoring = lane(9.0f, Motion::Static, true);
+    const uint32_t crate    = lane(12.0f, Motion::Dynamic, false);
+    const uint32_t wall     = lane(15.0f, Motion::Static, false);
+    const uint32_t shielded = lane(18.0f, Motion::Static, true);
+    world[ignoring].layer        = 2;
+    world[ignoring].collidesWith = 2;
+    Body shield;
+    shield.motion   = Motion::Static;
+    shield.position = glm::vec3(0.0f, 0.5f, 18.0f);
+    world.add(shield, {boxPart(glm::vec3(1.0f, 0.01f, 1.0f))});
+
+    std::vector<uint32_t> balls;
+    for (const float z : {0.0f, 3.0f, 6.0f, 9.0f, 12.0f, 15.0f, 18.0f}) {
+        balls.push_back(bullet(world, glm::vec3(0.0f, 1.0f, z), glm::vec3(0.0f, -300.0f, 0.0f)));
+    }
+    // These two sense what they cross themselves: a loose crate, but not a Static wall.
+    world[balls[4]].trigger = true;
+    world[balls[5]].trigger = true;
+    const std::vector<Body> start = world.bodies;
+
+    world.params.replaying = true;
+    world.step();
+    CHECK(world.stepper.touching().empty());
+
+    world.bodies           = start;
+    world.params.replaying = false;
+    world.step();
+    CHECK(touches(world, standing, balls[0]));
+    CHECK(touches(world, driven, balls[1]));
+    CHECK(touches(world, loose, balls[2]));
+    CHECK(!touches(world, ignoring, balls[3]));
+    CHECK(touches(world, crate, balls[4]));
+    CHECK(!touches(world, wall, balls[5]));
+    CHECK(!touches(world, shielded, balls[6]));
+    CHECK(world.stepper.touching().size() == 4u);
+    CHECK(world.stepper.manifolds().empty());
+}
+
+TEST("a rod that turns fast is sensed by the triggers that its end reaches, and by none behind the wall that holds its turn") {
+    World world;
+    world.params.gravity = glm::vec3(0.0f);
+    Body rod;
+    rod.angularVelocity = glm::vec3(0.0f, 0.0f, MAX_TURN / world.params.dt);
+    rod.angularDamping  = 0.0f;
+    const uint32_t spun = world.add(rod, {boxPart(glm::vec3(1.0f, 0.05f, 0.05f))});
+    const auto onArc = [&](float angle, bool trigger) {
+        Body plate;
+        plate.motion   = Motion::Static;
+        plate.trigger  = trigger;
+        plate.position = glm::vec3(std::cos(angle), std::sin(angle), 0.0f) * 0.9f;
+        plate.rotation = glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f));
+        return world.add(plate, {boxPart(glm::vec3(0.05f, 0.01f, 0.5f))});
+    };
+    const uint32_t before = onArc(0.15f, true);
+    const uint32_t wall   = onArc(0.35f, false);
+    const uint32_t behind = onArc(0.6f, true);
+    const std::vector<Body> start = world.bodies;
+    world.step();
+    CHECK(turnBetween(world[spun].rotation, start[spun].rotation) < 0.35f);
+    CHECK(touches(world, before, spun));
+    CHECK(!touches(world, behind, spun));
+
+    world.bodies        = start;
+    world[wall].trigger = true;
+    world.step();
+    CHECK_NEAR(turnBetween(world[spun].rotation, start[spun].rotation), MAX_TURN, 1e-3f);
+    CHECK(touches(world, before, spun));
+    CHECK(touches(world, behind, spun));
+}
+
+TEST("each fast body is sensed by the triggers on its own way, among many of both, whichever starts first along the way they lie") {
+    World world;
+    constexpr int LANES = 40;
+    std::vector<uint32_t> triggers;
+    std::vector<uint32_t> balls;
+    for (int lane = 0; lane < LANES; ++lane) {
+        const float x = static_cast<float>(lane);
+        Body plate;
+        plate.motion       = lane % 2 ? Motion::Dynamic : Motion::Static;
+        plate.gravityScale = 0.0f;
+        plate.trigger      = true;
+        // A wide one starts before the ball along x, a narrow one after it.
+        plate.position = glm::vec3(lane % 4 < 2 ? x : x + 0.03f, 0.0f, 0.0f);
+        triggers.push_back(world.add(plate, {boxPart(glm::vec3(lane % 4 < 2 ? 0.4f : 0.01f, 0.01f, 0.4f))}));
+        balls.push_back(bullet(world, glm::vec3(x, 1.0f, 0.0f), glm::vec3(0.0f, -300.0f, 0.0f)));
+        // Every third ball senses too.
+        world[balls.back()].trigger = lane % 3 == 0;
+    }
+    world.step();
+    int own = 0;
+    for (int lane = 0; lane < LANES; ++lane) own += touches(world, triggers[lane], balls[lane]);
+    // A ball that is a trigger does not sense a Static one.
+    int sensed = 0;
+    for (int lane = 0; lane < LANES; ++lane) sensed += lane % 2 == 1 || lane % 3 != 0;
+    CHECK(own == sensed);
+    CHECK(world.stepper.touching().size() == static_cast<size_t>(sensed));
+}
+
+TEST("a trigger made of triangles senses a fast body that crosses its surface from either side") {
+    for (const float way : {1.0f, -1.0f}) {
+        for (const float speed : {20.0f, 90.0f, 300.0f}) {
+            int once = 0;
+            for (int start = 0; start < 20; ++start) {
+                World world;
+                const uint32_t trigger = world.meshFloor(0.0f, 4.0f, 4);
+                world[trigger].trigger = true;
+                const float step = speed * world.params.dt;
+                const uint32_t ball = bullet(world, glm::vec3(0.3f, -way * (1.0f + step * start / 20.0f), 0.2f), glm::vec3(0.0f, way * speed, 0.0f));
+                int times = 0;
+                bool was = false;
+                while (world[ball].position.y * way < 1.0f) {
+                    world.step();
+                    const bool now = touches(world, trigger, ball);
+                    times += now && !was;
+                    was = now;
+                }
+                once += times == 1;
+            }
+            CHECK(once == 20);
+        }
+    }
+}
+
+namespace {
+
+// Whether @p a and @p b touch where they stand.
+bool touchWhere(
+    const Body& a,
+    const std::vector<Part>& partsOfA,
+    const Body& b,
+    const std::vector<Part>& partsOfB
+) {
+    World world;
+    world.params.gravity = glm::vec3(0.0f);
+    world.add(a, partsOfA);
+    world.add(b, partsOfB);
+    for (Body& body : world.bodies) {
+        body.motion          = Motion::Dynamic;
+        body.linearVelocity  = glm::vec3(0.0f);
+        body.angularVelocity = glm::vec3(0.0f);
+    }
+    world.step();
+    return !world.stepper.touching().empty();
+}
+
+} // namespace
+
+TEST("a step names a trigger and a fast body exactly when the body starts in it or touches it on the way through") {
+    std::mt19937 random(17);
+    std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+    const auto point = [&](float size) { return glm::vec3(unit(random), unit(random), unit(random)) * size; };
+    const auto turn  = [&]() { return glm::normalize(glm::quat(unit(random), unit(random), unit(random), unit(random))); };
+    const auto shape = [&]() {
+        const glm::vec3 size = glm::vec3(0.35f) + point(0.3f);
+        return unit(random) < 0.0f ? boxPart(size) : capsulePart(size.x, unit(random) < 0.0f ? 0.0f : size.y);
+    };
+
+    constexpr int SAMPLES = 200;
+    int crossed = 0;
+    int unseen  = 0;
+    int untrue  = 0;
+    for (int round = 0; round < 400; ++round) {
+        World world;
+        world.params.gravity = glm::vec3(0.0f);
+        const float kind = unit(random);
+        Body sensor;
+        sensor.trigger  = true;
+        sensor.rotation = turn();
+        sensor.motion   = kind < -0.3f ? Motion::Static : kind < 0.3f ? Motion::Kinematic : Motion::Dynamic;
+        if (sensor.motion != Motion::Static) sensor.linearVelocity = point(10.0f);
+        sensor.angularDamping = 0.0f;
+        sensor.linearDamping  = 0.0f;
+        const std::vector<Part> sensed = {shape()};
+        const uint32_t trigger = world.add(sensor, sensed);
+
+        const glm::vec3 way = glm::normalize(point(1.0f) + glm::vec3(0.0f, 0.0f, 0.01f));
+        const float speed = 200.0f + 100.0f * unit(random);
+        Body thrown = sensor;
+        thrown.motion          = Motion::Dynamic;
+        thrown.trigger         = sensor.motion != Motion::Static && round % 4 == 0;
+        thrown.rotation        = turn();
+        thrown.linearVelocity  = way * speed;
+        thrown.angularVelocity = point(8.0f);
+        thrown.position        = point(0.8f) - way * (speed * world.params.dt * (0.5f + 0.5f * unit(random)));
+        const std::vector<Part> own = {shape()};
+        const uint32_t flying = world.add(thrown, own);
+        world.step();
+        const bool named = touches(world, trigger, flying);
+
+        // The trigger's caller hands in where it ends.
+        const auto along = [&](uint32_t body, float share) {
+            Body at = world[body];
+            at.position -= at.linearVelocity * (world.params.dt * (1.0f - share));
+            at.rotation = turned(at.rotation, at.angularVelocity * world.params.dt, share - 1.0f);
+            return at;
+        };
+        const auto touchAt = [&](float share, float larger) {
+            std::vector<Part> grown = sensed;
+            grown[0].halfExtents += larger;
+            grown[0].radius      += larger;
+            return touchWhere(along(trigger, share), grown, along(flying, share), own);
+        };
+        const bool began = touchAt(0.0f, 0.0f);
+        const bool ends  = touchAt(1.0f, 0.0f);
+        int on     = 0;
+        int nearly = 0;
+        for (int i = 1; i < SAMPLES; ++i) {
+            const float share = static_cast<float>(i) / SAMPLES;
+            on     += touchAt(share, 0.0f);
+            nearly += touchAt(share, 0.02f);
+        }
+        // What only grazes it can touch between two samples.
+        const bool must = began || (!ends && on > 2);
+        const bool may  = began || (!ends && nearly > 0);
+        crossed += !began && must;
+        unseen  += must && !named;
+        untrue  += named && !may;
+    }
+    CHECK(crossed > 100);
+    CHECK(unseen == 0);
+    CHECK(untrue == 0);
+}
+
 TEST("a fast body that slides on a mesh floor is stopped at a wall of the same mesh, and at one of another") {
     for (const bool sameMesh : {true, false}) {
         World world;

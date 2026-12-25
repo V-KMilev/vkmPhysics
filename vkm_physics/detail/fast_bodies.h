@@ -60,9 +60,20 @@ void payRise(glm::vec3& velocity, const glm::vec3& down, float owed);
 /**
  * @brief Move each fast body back to where its core first met a surface that stops it (docs/how-it-works.md, "Fast bodies").
  *
+ * It lists the fast bodies in Tick::fast.
+ *
  * @param tick The step, after its solve, whose poses and velocities the hold changes.
  * @param dt   Length of the step, seconds.
  */
 void holdFastBodies(Tick& tick, float dt);
+
+/**
+ * @brief Add to Tick::touching each trigger and body that crossed within the step, touching neither as it began nor as it ends (docs/how-it-works.md, "What a fast body crosses").
+ *
+ * Only the bodies in Tick::fast are followed.
+ *
+ * @param tick The step, which is no replay, after holdFastBodies and listTouches.
+ */
+void listCrossings(Tick& tick);
 
 } // namespace Vkm::Physics
