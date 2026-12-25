@@ -1025,7 +1025,7 @@ TEST("an awake body on a flat mesh or height grid lies still, held by one manifo
     }
 }
 
-TEST("a crate lying awake across a seam of the ground, flat or in a valley, stays where it lies, held by the planes it lies on") {
+TEST("a crate lying awake across a seam of the ground, flat or in a valley, lies still, held by the planes it lies on") {
     skipSanitized();
     // A seam along x = 0 of a grid and of a mesh of the same triangles, flat or with both sides rising at 5 degrees. The crate lies across it at three offsets and four yaws. Once it has settled it is held for a minute, slower than STILL_SPEED.
     const uint32_t side = 9;
@@ -1059,7 +1059,7 @@ TEST("a crate lying awake across a seam of the ground, flat or in a valley, stay
     }
 }
 
-TEST("a crate or a plate lying awake on ground that bends at every triangle stays where it lies") {
+TEST("a crate or a plate lying awake on ground that bends at every triangle lies still") {
     skipSanitized();
     // Gentle hills, ground rough at every triangle and a hollow, as a grid and as a mesh of the same triangles, each with a crate and a plate at eight places drawn at random and turned at random, at steps of 1/60 and 1/128 s. Once it has settled for 10 s it is held for 20 s, slower than STILL_SPEED.
     using Ground = float (*)(float, float);

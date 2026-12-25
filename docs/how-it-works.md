@@ -162,7 +162,7 @@ A stack of crates needs three things, and starts to lean when one is missing:
 
 The two friction axes are solved together where the contact holds. Where it slides, one push acts against the direction of the slip. Two separate pushes would both turn a thin rod about its length, and turn it too far.
 
-**Friction holds a velocity, not a place.** It stops what slips in a step, but nothing pulls back what has slipped, so on uneven ground a body kept awake, with `canSleep` false, can creep. One that may sleep falls asleep and stays where it lies.
+**Friction holds a velocity, not a place.** It stops what slips in a step, but nothing pulls back what has slipped, so on uneven ground a body kept awake, with `canSleep` false, can creep, by less than a millimeter in a second. One that may sleep falls asleep and stays where it lies.
 
 **A surface can run.** `Body::surfaceVelocity` says how fast a body's surface runs along itself, as a belt's does. Friction then holds the two surfaces still on each other, not the two bodies: a belt carries what lies on it up to its own speed, as fast as their friction allows, and a walker whose surface runs back as fast as it walks pushes nothing along with its feet. Each contact takes the part of the vector across its normal, so every face of a body runs the same way. A belt's bottom carries what lies under it the same way as its top, because one vector cannot run round a loop. The push along the normal and the bounce do not change. A contact between two surfaces that run unlike wakes the bodies it joins and keeps them awake, so a box that a stop holds on a running belt does not sleep. A body's own surface does not count when it is asked whether that body rests.
 
