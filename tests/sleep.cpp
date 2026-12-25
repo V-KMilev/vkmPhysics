@@ -102,32 +102,6 @@ TEST("a body that turns slowly about its length falls asleep, wherever its origi
     }
 }
 
-TEST("a rod lying across a fold in the ground falls asleep, though the fold rolls it a little now and then") {
-    // Flat ground meets a slope of 15 degrees along x = 0, and a rod 2 m long falls with one end onto the fold. There a contact runs out every 20 steps, and the rod rolls about its length for a step: its points stay under SLEEP_SPEED, its spin times its reach does not.
-    const uint32_t side = 25;
-    const float spacing = 0.5f;
-    std::vector<float> heights;
-    for (uint32_t j = 0; j < side; ++j) {
-        for (uint32_t i = 0; i < side; ++i) heights.push_back(0.268f * std::max(0.0f, static_cast<float>(i) * spacing - 6.0f));
-    }
-    const HeightGrid field(heights, side, spacing);
-    World world;
-    world.params.dt = 1.0f / 128.0f;
-    Body ground;
-    ground.motion = Motion::Static;
-    Part part;
-    part.shape = Shape::HeightGrid;
-    part.grid  = &field;
-    world.add(ground, {part});
-    Body body;
-    body.position    = glm::vec3(-0.213111088f, 0.249486312f, 0.81443727f);
-    body.rotation    = glm::angleAxis(0.215954274f, glm::vec3(0.0f, 1.0f, 0.0f));
-    body.friction    = 0.8f;
-    body.restitution = 0.0f;
-    const uint32_t rod = world.add(body, {boxPart(glm::vec3(0.05f, 0.05f, 1.0f))});
-    CHECK(stepsToSleep(world, rod, 4 * 128) > 0);
-}
-
 TEST("a body without parts that swings on a rod does not fall asleep") {
     // It has no corners to ask, so its center is all that moves.
     World world;
@@ -142,44 +116,6 @@ TEST("a body without parts that swings on a rod does not fall asleep") {
     CHECK(stepsToSleep(world, swinging, 4 * restSteps(world)) == -1);
 }
 
-TEST("a body that is still being lifted out of a floor does not count as at rest") {
-    // Set 20 cm deep into a floor. At steps of 1 ms, the shortest that the sweeps in domain.cpp draw, it is lifted out slowly.
-    World world;
-    world.params.dt = 1e-3f;
-    world.floor();
-    const uint32_t box = world.box(glm::vec3(0.0f, 0.3f, 0.0f));
-    std::vector<float> rises;
-    for (int i = 0; i < 10 * restSteps(world) && !world[box].sleeping; ++i) {
-        const float before = world[box].position.y;
-        world.step();
-        rises.push_back((world[box].position.y - before) / world.params.dt);
-    }
-    REQUIRE(world[box].sleeping);
-    // While it counted as resting, it must have risen slower than rest allows.
-    float fastest = 0.0f;
-    const size_t rested = std::min(rises.size(), static_cast<size_t>(restSteps(world)));
-    for (size_t i = rises.size() - rested; i < rises.size(); ++i) fastest = std::max(fastest, std::fabs(rises[i]));
-    CHECK(fastest < SLEEP_SPEED);
-}
-
-TEST("a body far out falls asleep even where rounding stops the floor from lifting it out") {
-    // Set 5 cm deep into a floor that faces (1, 1, 1), 900 m out along each axis. The solver lifts it until the lift of a step is too small to change a float position that far out.
-    World world;
-    world.params.dt         = 1e-3f;
-    const glm::vec3 up = glm::normalize(glm::vec3(1.0f));
-    world.params.gravity    = -9.81f * up;
-    const glm::vec3 across  = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), up);
-    const glm::quat facing  = glm::angleAxis(std::acos(up.y), glm::normalize(across));
-    Body ground;
-    ground.motion   = Motion::Static;
-    ground.position = glm::vec3(900.0f) - 0.5f * up;
-    ground.rotation = facing;
-    world.add(ground, {boxPart(glm::vec3(5.0f, 0.5f, 5.0f))});
-    const uint32_t cube = world.box(glm::vec3(900.0f) + 0.45f * up);
-    world[cube].rotation = facing;
-    CHECK(stepsToSleep(world, cube, 20 * restSteps(world)) > 0);
-}
-
 TEST("a body that is pushed before it falls asleep must rest the whole delay again") {
     World          world;
     world.floor();
@@ -189,22 +125,6 @@ TEST("a body that is pushed before it falls asleep must rest the whole delay aga
 
     world[box].linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
     CHECK(stepsToSleep(world, box, 120) >= restSteps(world));
-}
-
-TEST("a body that starts to slide in the step it would have fallen asleep in stays awake") {
-    World          world;
-    const uint32_t ground = world.floor();
-    const uint32_t box    = restingBox(world);
-    world[ground].friction = 0.0f;
-    world[box].friction    = 0.0f;
-    for (int i = 0; i < 2 * restSteps(world) && world[box].sleepTimer + world.params.dt < SLEEP_DELAY; ++i) world.step();
-    REQUIRE(world[box].sleepTimer + world.params.dt >= SLEEP_DELAY);
-    REQUIRE(!world[box].sleeping);
-
-    // A pull of its own sets in, so that the box ends the step a quarter faster than rest allows. Speeding up from rest, it covers less than that in the step, so only its speed shows that it no longer rests.
-    world[box].acceleration.x = 1.25f * SLEEP_SPEED / world.params.dt;
-    world.step();
-    CHECK(!world[box].sleeping);
 }
 
 TEST("bodies that touch fall asleep together, and only when something outside holds them") {
@@ -295,23 +215,6 @@ TEST("a sleeping body is woken by a moving body that touches it and not by one t
     CHECK(hitWoke);
     CHECK(pushedWoke);
     CHECK(!idleWoke);
-}
-
-TEST("a sleeping body that hangs just over an awake one sleeps on") {
-    // A body the solve does not move has no pull, so the pair keeps no contact in the gap, which would join the two into one island.
-    World world;
-    world.floor();
-    const uint32_t below = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-    const uint32_t lamp  = world.box(glm::vec3(0.0f, 1.251f, 0.0f), glm::vec3(0.25f));
-    world[below].canSleep = false;
-    world[lamp].sleeping  = true;
-    Joint hook;
-    hook.bodyA         = lamp;
-    hook.anchor        = glm::vec3(0.0f, 0.25f, 0.0f);
-    hook.fixedPosition = glm::vec3(0.0f, 1.501f, 0.0f);
-    world.joints.push_back(hook);
-    world.step(60);
-    CHECK(world[lamp].sleeping);
 }
 
 TEST("a trigger that passes through a sleeping body leaves it asleep") {

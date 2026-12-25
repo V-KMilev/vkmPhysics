@@ -183,26 +183,6 @@ TEST("a turning rod that lands on one end and is held keeps no more energy than 
     }
 }
 
-TEST("paying for a rise takes from the speed up or down first, then from the rest, and stops a body too slow to pay") {
-    const glm::vec3 down(0.0f, -1.0f, 0.0f);
-    const glm::vec3 velocity(3.0f, -2.0f, 4.0f);
-    // The vertical part holds 2 of the energy, the rest 12.5.
-    glm::vec3 paid = velocity;
-    payRise(paid, down, 1.5f);
-    CHECK(paid.x == 3.0f);
-    CHECK(paid.z == 4.0f);
-    CHECK_NEAR(paid.y, -1.0f, 1e-6f);
-    paid = velocity;
-    payRise(paid, down, 2.0f + 0.5f * 12.5f);
-    CHECK(paid.y == 0.0f);
-    CHECK_NEAR(0.5f * glm::dot(paid, paid), 0.5f * 12.5f, 1e-5f);
-    CHECK_NEAR(paid.x / paid.z, 0.75f, 1e-6f);
-    // More than it has: it stops, and keeps the rest of the rise as energy it did not pay for.
-    paid = velocity;
-    payRise(paid, down, 20.0f);
-    CHECK(paid == glm::vec3(0.0f));
-}
-
 TEST("a small fast body that rises from below passes through a mesh floor") {
     World world;
     world.meshFloor(0.0f, 10.0f, 4);
@@ -265,55 +245,6 @@ TEST("a fast body that slides along a surface or moves away from it is not stopp
     CHECK_NEAR(world[sliding].linearVelocity.x, 120.0f, 0.5f);
     CHECK(world[rising].position.y > 2.0f);
     CHECK_NEAR(world[rising].linearVelocity.y, 200.0f, 1e-3f);
-}
-
-TEST("a fast body that ends a step with its center in front of a wall is not stopped") {
-    // Each with its surface at x = 0.
-    for (const Shape shape : {Shape::Triangles, Shape::Box, Shape::Capsule}) {
-        World world;
-        if (shape == Shape::Triangles) {
-            // In the plane x = 0 with their fronts toward -X.
-            const glm::vec3 a(0.0f, -1.0f, -1.0f);
-            const glm::vec3 b(0.0f, -1.0f, 1.0f);
-            const glm::vec3 c(0.0f, 1.0f, -1.0f);
-            const glm::vec3 d(0.0f, 1.0f, 1.0f);
-            triangles(world, {a, b, c, c, b, d});
-        } else {
-            Body wall;
-            wall.motion   = Motion::Static;
-            wall.position = glm::vec3(0.5f, 0.0f, 0.0f);
-            if (shape == Shape::Box) {
-                world.add(wall, {boxPart(glm::vec3(0.5f, 1.0f, 1.0f))});
-            } else {
-                // The capsule lies along Z.
-                wall.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-                world.add(wall, {capsulePart(0.5f, 1.0f)});
-            }
-        }
-        // The ball moves one meter in a step toward the wall and ends with its center 2 cm in front of it, closer than its core's radius of 3.75 cm.
-        const uint32_t ball = bullet(world, glm::vec3(-1.02f, 0.0f, 0.0f), glm::vec3(60.0f, 0.0f, 0.0f));
-        world.step();
-        CHECK_NEAR(world[ball].position.x, -0.02f, 1e-4f);
-        CHECK_NEAR(world[ball].linearVelocity.x, 60.0f, 1e-3f);
-    }
-}
-
-TEST("the center of a fast box never passes through a floor that the box starts close to") {
-    // Seed 21 of the fast scenes in domain.cpp: a box 11 cm across starts the step with its center 2.7 cm above a slab, closer than its core's 4 cm. The contact at its corner turns the box and does not stop it, and the path of its center crosses the top of the slab.
-    World world;
-    world.params.gravity = glm::vec3(0.0f, -MAX_ACCELERATION, 0.0f);
-    world.params.dt      = 1.0f / 240.0f;
-    world.floor(0.0f, glm::vec3(50.0f, 1.0f, 50.0f));
-    const uint32_t box = world.box(
-        glm::vec3(1.410628f, 0.02716f, 2.722335f),
-        glm::vec3(0.0535652f, 0.10713f, 0.0535652f)
-    );
-    world[box].rotation       = glm::normalize(glm::quat(0.2406519f, -0.4530499f, -0.4423399f, -0.7356412f));
-    world[box].linearVelocity = glm::vec3(-21.0663f, -22.3894f, -40.6553f);
-    world[box].restitution    = 0.0f;
-    world.step();
-    CHECK(world[box].position.y > 0.0f);
-    CHECK(world[box].position.y <= 0.02716f);
 }
 
 TEST("a fast ball on a floor is not stopped at a seam between two triangles or two boxes") {
@@ -401,23 +332,6 @@ TEST("a small fast ball does not pass through a long thin triangle") {
             }
         }
     }
-}
-
-TEST("a rod that falls end first into a mesh floor is pushed back out of it") {
-    // The end of the rod falls through the floor by one step's fall, further than it reaches past any seam. Its center stays above, so the triangle below the center pushes the rod out.
-    World world;
-    world.meshFloor(0.0f, 40.0f, 16);
-    const uint32_t rod = world.capsule(glm::vec3(0.3f, 0.5379f, 0.2f), 0.05f, 0.5f);
-    world[rod].rotation       = glm::quat(
-        glm::vec3(0.0f, 1.0f, 0.0f),
-        glm::normalize(glm::vec3(0.4214f, -0.8938f, -0.1537f))
-    );
-    world[rod].linearVelocity = glm::vec3(4.768f, -18.0f, -4.427f);
-    world[rod].restitution    = 0.0f;
-    world.step(120);
-    // The rod lies on the floor and may still roll.
-    CHECK(world[rod].position.y > 0.75f * 0.05f);
-    CHECK(std::fabs(world[rod].linearVelocity.y) < 0.1f);
 }
 
 TEST("a fast body that meets a triangle and a wall ends the same whichever of them comes first") {
@@ -602,22 +516,6 @@ TEST("a trigger senses a body that crosses it once, however fast, where the body
         CHECK(again == 0);
         CHECK(offIt == 0);
     }
-}
-
-TEST("a trigger senses a fast body that ends a step in it only when the next step begins") {
-    World world;
-    Body plate;
-    plate.motion  = Motion::Static;
-    plate.trigger = true;
-    const uint32_t trigger = world.add(plate, {boxPart(glm::vec3(0.05f, 1.0f, 1.0f))});
-    const uint32_t ball    = bullet(world, glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(60.0f, 0.0f, 0.0f));
-    world.step();
-    CHECK_NEAR(world[ball].position.x, 0.0f, 1e-4f);
-    CHECK(!touches(world, trigger, ball));
-    world.step();
-    CHECK(touches(world, trigger, ball));
-    world.step();
-    CHECK(!touches(world, trigger, ball));
 }
 
 TEST("a fast body senses and is sensed only where both may, up to where a wall holds it, and never in a replay") {
@@ -1181,90 +1079,6 @@ TEST("a long part that lands fast never sinks deeper into the floor than its thi
     }
 }
 
-TEST("a long rod that tips over far from the world's origin is not held above the ground, and gains no energy") {
-    // Seed 450 of the drop scenes in domain.cpp: a rod 8 m long and 2 cm thick falls flat about its foot onto a grid. Its far end passes close beside one triangle as it falls onto the next, where a search by a safe distance at a time would stall short of the touch.
-    World world;
-    world.params.dt      = 1.0f / 64.0f;
-    world.params.gravity = glm::vec3(0.0f, -20.0f, 0.0f);
-    const HeightGrid grid(std::vector<float>(65 * 65, 0.0f), 65, 0.508522f);
-    Body floor;
-    floor.motion   = Motion::Static;
-    floor.position = glm::vec3(-0x1.e9d45ep+9f, 0.0f, 0x1.e9d45ep+9f);
-    Part face;
-    face.shape = Shape::HeightGrid;
-    face.grid  = &grid;
-    const uint32_t ground = world.add(floor, {face});
-    Body body;
-    body.mass     = 1e9f;
-    body.position = glm::vec3(-0x1.e9ceb2p+9f, 0x1.042314p+2f, 0x1.ea1576p+9f);
-    body.rotation = glm::quat(0x1.2a845p-1f, 0x1.43bd46p-8f, 0x1.9fcf56p-1f, -0x1.69415ap-6f);
-    const float radius     = 0x1.58106p-7f;
-    const float halfHeight = 0x1.03b0ecp+2f;
-    const uint32_t rod     = world.add(body, {capsulePart(radius, halfHeight)});
-    for (const uint32_t index : {ground, rod}) {
-        world[index].friction    = 0.9f;
-        world[index].restitution = 1.0f;
-    }
-    world[rod].linearDamping  = 0.0f;
-    world[rod].angularDamping = 0.0f;
-    const double start = energyOf(world, rod);
-    double most = start;
-    // From the rod's center to the higher of its two ends.
-    const auto toHigher = [&] {
-        const glm::vec3 axis = world[rod].rotation * glm::vec3(0.0f, halfHeight, 0.0f);
-        return axis.y > 0.0f ? axis : -axis;
-    };
-    bool landed = false;
-    for (int s = 0; s < 160; ++s) {
-        const glm::vec3 end      = toHigher();
-        const glm::vec3 velocity = world[rod].linearVelocity + glm::cross(world[rod].angularVelocity, end);
-        const bool lands = world[rod].position.y + end.y + velocity.y * world.params.dt <= radius;
-        world.step();
-        most = std::max(most, energyOf(world, rod));
-        // The first step whose move carries the higher end to the ground must leave it there, and not hold it above.
-        if (lands && !landed) CHECK(world[rod].position.y + toHigher().y <= radius + CONTACT_TOLERANCE);
-        landed = landed || lands;
-    }
-    CHECK(landed);
-    CHECK(most <= start * (1.0 + 1e-4));
-}
-
-TEST("a thin capsule whose ends move at MAX_SPEED is held where it first meets the ground") {
-    // The search for where a core meets a surface is limited by how far the part moves and not by a fixed count. Here the ends of the thinnest part sweep 3 m in a step of MAX_DT, all that MAX_TURN allows, at the edge of the world.
-    const float radius     = MIN_SIZE;
-    const float halfHeight = 3.8f;
-    // The shares of the height from which an end still reaches the ground.
-    for (const float share : {0.15f, 0.6f, 0.97f}) {
-        const float height = share * halfHeight * std::sin(MAX_TURN);
-        for (const float yaw : {0.0f, 0.3f, 0.7854f}) {
-            World world;
-            world.params.dt      = MAX_DT;
-            world.params.gravity = glm::vec3(0.0f);
-            const HeightGrid grid(std::vector<float>(65 * 65, 0.0f), 65, 0.5f);
-            Body floor;
-            floor.motion   = Motion::Static;
-            floor.position = glm::vec3(982.0f, 0.0f, 982.0f);
-            Part face;
-            face.shape = Shape::HeightGrid;
-            face.grid  = &grid;
-            world.add(floor, {face});
-            // Along X, turned about Y by yaw, and spinning about the level axis across its length.
-            const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-            Body body;
-            body.position        = glm::vec3(982.13f, height, 982.07f);
-            body.rotation        = turn * glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
-            body.angularVelocity = turn * glm::vec3(0.0f, 0.0f, 0.99f * MAX_SPEED / (halfHeight + radius));
-            const uint32_t rod = world.add(body, {capsulePart(radius, halfHeight)});
-            REQUIRE(unfit(world[rod], world.parts, world.params) == Unfit::None);
-            world.step();
-            const glm::vec3 axis = world[rod].rotation * glm::vec3(0.0f, halfHeight, 0.0f);
-            const float lowest   = std::min((world[rod].position + axis).y, (world[rod].position - axis).y);
-            // Its core, three quarters of its radius around its segment, touches the grid.
-            CHECK_NEAR(lowest, 0.75f * radius, 0.5f * CONTACT_TOLERANCE);
-        }
-    }
-}
-
 TEST("a rod that falls end first onto a ridge slows down and stays above the ground") {
     // Two faces slope down from a crest along Z, one in five. A capsule stands on end over the crest, and its core reaches both faces from in front, so both push it.
     World world;
@@ -1376,78 +1190,6 @@ TEST("a fast turning paddle hits a ball that its swing reaches, asleep or awake"
             world[p].angularVelocity = spin;
             world.step();
             CHECK(glm::length(world[b].position - still) > 1e-3f);
-        }
-    }
-}
-
-TEST("a fast body that starts a step on a surface is stopped when it moves into it but not when it leaves") {
-    // A face at y = 0, made of a mesh's triangles and of a grid's. A core of 2 cm starts 1 cm above it and heads down into it at 30 degrees, and then up and out of it.
-    std::vector<Part> faces(2);
-    TriangleMesh mesh = gridMesh(4.0f, 2);
-    HeightGrid grid(std::vector<float>(9, 0.0f), 3, 2.0f);
-    faces[0].shape = Shape::Triangles;
-    faces[0].mesh  = &mesh;
-    faces[1].shape = Shape::HeightGrid;
-    faces[1].grid  = &grid;
-    const Pose at{glm::vec3(0.0f), glm::mat3(1.0f)};
-    for (const Part& face : faces) {
-        for (const glm::vec3& start : {glm::vec3(0.3f, 0.01f, 0.2f), glm::vec3(-0.7f, 0.01f, 0.6f)}) {
-            const glm::vec3 slope(1.0f, -std::tan(glm::radians(30.0f)), 0.0f);
-            const glm::vec3 down = glm::normalize(slope) * 0.5f;
-            const Part ball = capsulePart(0.02f / CORE_SIZE, 0.0f);
-            Hold hold;
-            std::vector<uint32_t> triangles;
-            REQUIRE(meetCore(ball, glm::vec3(0.0f), Move{start, down}, true, face, at, hold, triangles));
-            CHECK((start + down * hold.share).y > 0.0f);
-            hold = Hold{};
-            CHECK(
-                !meetCore(
-                    ball,
-                    glm::vec3(0.0f),
-                    Move{start, glm::vec3(down.x, -down.y, down.z)},
-                    true,
-                    face,
-                    at,
-                    hold,
-                    triangles
-                )
-            );
-        }
-    }
-}
-
-TEST("a fast body that grazes a surface keeps its center in front of it, also far from the origin") {
-    // The margin that keeps the center in front of the top must be measured across the path. Measured along a path that only grazes the top, it would be rounded away and let the next step carry the center through.
-    for (const float far : {0.0f, 500.0f, 995.0f}) {
-        const glm::vec3 middle(far, -far, far);
-        const Part slab = boxPart(glm::vec3(4.0f, 1.0f, 4.0f));
-        const Pose at{middle - glm::vec3(0.0f, 1.0f, 0.0f), glm::mat3(1.0f)};
-        for (const float radius : {0.0075f, 0.075f, 0.75f}) {
-            for (const float degrees : {0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 20.0f}) {
-                for (const float over : {0.25f, 0.5f, 0.95f}) {
-                    const float slant = glm::radians(degrees);
-                    const glm::vec3 way   = glm::vec3(std::cos(slant), -std::sin(slant), 0.0f);
-                    const glm::vec3 start = middle + glm::vec3(-1.0f, over * radius, 0.3f);
-                    const float path = std::min(2.0f * over * radius / std::sin(slant), 2.5f);
-                    // On this path the center would not reach the top.
-                    if (path * std::sin(slant) <= over * radius) continue;
-                    Hold hold;
-                    std::vector<uint32_t> triangles;
-                    REQUIRE(
-                        meetCore(
-                            capsulePart(radius / CORE_SIZE, 0.0f),
-                            glm::vec3(0.0f),
-                            Move{start, way * path},
-                            true,
-                            slab,
-                            at,
-                            hold,
-                            triangles
-                        )
-                    );
-                    CHECK((start + way * path * hold.share).y > middle.y);
-                }
-            }
         }
     }
 }

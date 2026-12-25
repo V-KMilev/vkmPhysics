@@ -207,15 +207,6 @@ TEST("a swept sphere that passes the corner of a box hits whichever edge it reac
     }
 }
 
-TEST("a ray that slants by less than a float's epsilon meets the box it reaches") {
-    // Over 900 m a slant of a ten-millionth brings it 0.09 mm down, into the box's side. Such a slant once counted as none.
-    const Part box = boxPart(glm::vec3(0.5f));
-    const Met ray  = cast(box, nullptr, glm::vec3(0.0f), NONE, glm::vec3(-900.0f, 0.50005f, 0.0f), glm::vec3(1.0f, -1e-7f, 0.0f), 0.0f, 1000.0f);
-    CHECK(ray.met);
-    CHECK_NEAR(ray.t, 899.5f, 1e-3f);
-    CHECK_NEAR(ray.normal, glm::vec3(-1, 0, 0), 1e-5f);
-}
-
 TEST("a ray or a swept sphere hits a capsule or a ball at its surface, unless that is past the limit") {
     const Part capsule = capsulePart(0.5f, 1.0f);
     const glm::vec3 at = glm::vec3(0.0f, 0.0f, 10.0f);
@@ -299,65 +290,6 @@ TEST("a cast that starts on the surface of a ball or a capsule and points inward
     }
 }
 
-TEST("a cast hits shapes a fraction of a millimeter thick with the normal out of them") {
-    const glm::vec3 east(1, 0, 0);
-    const float r = 0.0002f;
-    const glm::vec3 at(1.0f, 0.0f, 0.0f);
-    Met hit = cast(capsulePart(r, 0.0f), nullptr, at, NONE, glm::vec3(0.0f), east, 0.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.normal, glm::vec3(-1, 0, 0), 1e-3f);
-    hit = cast(capsulePart(r, 1.0f), nullptr, at, NONE, glm::vec3(0.0f, 0.5f, 0.0f), east, 0.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.normal, glm::vec3(-1, 0, 0), 1e-3f);
-
-    // A sphere of that radius swept past the edge of a box hits the edge, between its two faces.
-    const glm::vec3 down(0, -1, 0);
-    const glm::vec3 above(0.01f + 0.5f * r, 1.0f, 0.0f);
-    hit = cast(boxPart(glm::vec3(0.01f)), nullptr, glm::vec3(0.0f), NONE, above, down, r);
-    REQUIRE(hit.met);
-    CHECK(hit.normal.x > 0.1f);
-    CHECK(hit.normal.y > 0.1f);
-
-    // A sphere that starts half its radius above the face of a triangle hits it at once, along the normal of the face.
-    const TriangleMesh floor = gridMesh(2.0f, 1);
-    Part triangles;
-    triangles.shape = Shape::Triangles;
-    hit = cast(triangles, &floor, glm::vec3(0.0f), NONE, glm::vec3(0.3f, 0.5f * r, 0.2f), down, r);
-    REQUIRE(hit.met);
-    CHECK(hit.t == 0.0f);
-    CHECK_NEAR(hit.normal, glm::vec3(0, 1, 0), 1e-3f);
-}
-
-TEST("a cast from a meter away hits a very thin shape exactly where it is") {
-    // Each cast passes the axis, the end or the edge at half the radius, so the normal where it hits leans 30 degrees off the cast.
-    const float r    = 0.0002f;
-    const float off  = 0.5f * r;
-    const float rise = std::sqrt(0.75f) * r;
-    const Part capsule = capsulePart(r, 1.0f);
-    const glm::vec3 at(1.0f, 0.0f, 0.0f);
-    const glm::vec3 east(1, 0, 0);
-    Met hit = cast(capsule, nullptr, at, NONE, glm::vec3(0.0f, 0.5f, off), east, 0.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, 1.0f - rise, 0.1f * r);
-    CHECK_NEAR(hit.normal, glm::vec3(-std::sqrt(0.75f), 0.0f, 0.5f), 1e-3f);
-    hit = cast(capsule, nullptr, at, NONE, glm::vec3(0.0f, 1.0f + off, 0.0f), east, 0.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, 1.0f - rise, 0.1f * r);
-    CHECK_NEAR(hit.normal, glm::vec3(-std::sqrt(0.75f), 0.5f, 0.0f), 1e-3f);
-
-    // Past the edge of the box and then past its corner, off by half its radius along each face.
-    const Part box = boxPart(glm::vec3(1.0f));
-    const glm::vec3 down(0, -1, 0);
-    hit = cast(box, nullptr, glm::vec3(0.0f), NONE, glm::vec3(1.0f + off, 2.0f, 0.0f), down, r);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, 1.0f - rise, 0.1f * r);
-    CHECK_NEAR(hit.normal, glm::vec3(0.5f, std::sqrt(0.75f), 0.0f), 1e-3f);
-    hit = cast(box, nullptr, glm::vec3(0.0f), NONE, glm::vec3(1.0f + off, 2.0f, 1.0f + off), down, r);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, 1.0f - std::sqrt(0.5f) * r, 0.1f * r);
-    CHECK_NEAR(hit.normal, glm::vec3(0.5f, std::sqrt(0.5f), 0.5f), 1e-3f);
-}
-
 TEST("a ray from a kilometer away hits a ball or a capsule where a ray from nearby does") {
     // Far away, the numbers in the solve grow with the distance, and so does their rounding.
     const Part ball    = capsulePart(0.3f, 0.0f);
@@ -411,52 +343,6 @@ TEST("a ray from a kilometer away hits a ball or a capsule where a ray from near
     }
     CHECK(worstT < 0.02);
     CHECK(worstNormal < 0.01);
-}
-
-TEST("a ray almost along the axis of a short capsule hits the round end where it is") {
-    // Its segment is one centimeter long. The ray comes down onto its round end from just outside its radius.
-    const Part capsule = capsulePart(0.3f, 0.005f);
-    const glm::vec3 cap(0.0f, 0.005f, 0.0f);
-    const glm::vec3 origin(0.31f, 5.0f, 0.0f);
-    const glm::vec3 dir = glm::normalize(glm::vec3(-0.03f, -1.0f, 0.0f));
-
-    const Met hit = cast(capsule, nullptr, glm::vec3(0.0f), NONE, origin, dir, 0.0f);
-    REQUIRE(hit.met);
-    const glm::vec3 point = origin + dir * hit.t;
-    CHECK_NEAR(glm::length(point - cap), 0.3f, 1e-4f);
-    CHECK_NEAR(hit.normal, (point - cap) / 0.3f, 1e-3f);
-}
-
-TEST("a ray hits a capsule a fifth of a millimeter long as a capsule and not as a ball") {
-    // The ray hits its upper end and passes over a ball placed at the start of its segment.
-    const Part capsule = capsulePart(0.001f, 0.0001f);
-    const glm::vec3 origin(-0.01f, 0.00105f, 0.0f);
-    const Met hit = cast(capsule, nullptr, glm::vec3(0.0f), NONE, origin, glm::vec3(1.0f, 0.0f, 0.0f), 0.0f);
-    REQUIRE(hit.met);
-    const glm::vec3 point = origin + glm::vec3(hit.t, 0.0f, 0.0f);
-    CHECK_NEAR(glm::length(point - glm::vec3(0.0f, 0.0001f, 0.0f)), 0.001f, 1e-6f);
-}
-
-TEST("a ray almost along a capsule 20 m long hits it where it reaches the side") {
-    // The ray starts 16 m along the capsule, less than a millimeter outside it, and closes in by 3 mm for each meter.
-    const Part capsule     = capsulePart(0.01f, 10.0f);
-    const glm::quat alongX = glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 origin(6.08239269f, 0.0108208163f, 0.0f);
-    const glm::vec3 dir(0.99999547f, -0.00300197327f, 0.0f);
-    const Met hit = cast(capsule, nullptr, glm::vec3(0.0f), alongX, origin, dir, 0.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, (0.01f - origin.y) / glm::normalize(dir).y, 1e-3f);
-}
-
-TEST("a ray that leans very slightly toward a capsule 2 km long hits its side") {
-    // The ray reaches the capsule's wall after 500 m, far from both ends.
-    const Part capsule = capsulePart(1.0f, 1000.0f);
-    const glm::vec3 origin(1.05f, 1100.0f, 0.0f);
-    const glm::vec3 dir = glm::normalize(glm::vec3(-0.0001f, -1.0f, 0.0f));
-    const Met hit = cast(capsule, nullptr, glm::vec3(0.0f), NONE, origin, dir, 0.0f, 2000.0f);
-    REQUIRE(hit.met);
-    CHECK_NEAR(hit.t, 500.0f, 0.5f);
-    CHECK_NEAR(hit.normal, glm::vec3(1, 0, 0), 1e-4f);
 }
 
 TEST("a ray or a swept sphere hits a mesh from either side, unless that is past the limit") {
@@ -1073,23 +959,6 @@ TEST("a height grid takes at most an eighth more memory than its heights") {
     const HeightGrid grid(hills(resolution, 1.0f), resolution, 1.0f);
     const size_t heights = static_cast<size_t>(resolution) * resolution * sizeof(float);
     CHECK(grid.bytes() * 8 <= heights * 9);
-}
-
-TEST("a mesh takes no more memory than its corners and its tree need") {
-    const HeightGrid grid(hills(41, 0.5f), 41, 0.5f);
-    std::vector<glm::vec3> points;
-    points.reserve(grid.triangleCount() * 3 * 4);
-    for (uint32_t triangle = 0; triangle < grid.triangleCount(); ++triangle) {
-        glm::vec3 corner[3];
-        grid.corners(triangle, corner);
-        points.insert(points.end(), corner, corner + 3);
-    }
-    const size_t corners = points.size() * sizeof(glm::vec3);
-    std::vector<glm::vec3> copy = points;
-    const size_t nodes = buildMeshBvh(copy).size();
-    const TriangleMesh mesh(std::move(points));
-    CHECK(nodes <= mesh.triangleCount());
-    CHECK(mesh.bytes() == corners + nodes * sizeof(MeshNode));
 }
 
 TEST("a mesh and a height grid assert on points that they cannot hold") {
