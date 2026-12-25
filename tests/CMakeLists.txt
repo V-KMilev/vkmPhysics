@@ -38,3 +38,8 @@ vkm_test_calls("vkm_physics: the library calls no function whose last bits diffe
     "^(sin|cos|sincos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|exp2|expm1|log|log2|log10|log1p|pow|cbrt|hypot)[fl]?$"
     CALLED OFF
 )
+# GCC for Windows frees a thread's own memory before the objects in it are destroyed, so the library leaves a thread none.
+vkm_test_calls("vkm_physics: the library gives a thread no object that must be destroyed as the thread ends" ${PROJECT_NAME}
+    "^__cxa_thread_atexit"
+    CALLED OFF
+)
