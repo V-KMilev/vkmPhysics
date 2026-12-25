@@ -64,7 +64,7 @@ struct TriangleScratch {
 /// How a shape meets a triangle.
 enum class Meeting {
     Apart,     ///< They do not touch, or the shape lies behind the triangle
-    Face,      ///< The shape came through the face, which pushes it
+    Face,      ///< The shape came through the face, which pushes it unless it is the far side of a thin wall (contactTriangles)
     PastEdge,  ///< The shape met the triangle from the side: the face does not push it, and only an edge or a corner can
 };
 
@@ -83,7 +83,7 @@ Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float mar
 /**
  * @brief Find the contacts between a convex shape and the triangles of a mesh near it (docs/how-it-works.md, "Ground made of triangles").
  *
- * The triangles that lie in one plane give one manifold. A triangle that the shape touches only past its edge gives one of its own, where the two overlap least, if that way leads out of the mesh. A point of the shape gets a contact from one plane only, unless it lies deeper below the next by more than DEEPEST_SINK. Normals point from the triangles to the shape.
+ * The triangles that lie in one plane give one manifold. Of the two sides of a wall that the shape reaches through, only the one that its center is in front of or nearer to pushes it. A triangle that the shape touches only past its edge gives one of its own, where the two overlap least, if that way leads out of the mesh. A point of the shape gets a contact from one plane only, unless it lies deeper below the next by more than DEEPEST_SINK. Normals point from the triangles to the shape.
  *
  * @param corners   Three for each triangle, in world space, counter-clockwise seen from the front. Triangles share a corner where they hold it to the bit; an edge whose corners differ in a bit is a free edge.
  * @param count     How many triangles.

@@ -61,4 +61,7 @@ SupportShape supportOfPoints(const glm::vec3* points, uint32_t count);
  */
 glm::vec3 support(const SupportShape& shape, const glm::vec3& direction);
 
+/// A point inside @p shape: the center of a box or a capsule, the mean of a set of points.
+glm::vec3 middleOf(const SupportShape& shape);
+
 } // namespace Vkm::Physics

@@ -559,6 +559,35 @@ bool inPlane(const MetTriangle& face, const MetTriangle& triangle) {
     return true;
 }
 
+// How far the shape reaches below the plane through @p point.
+float depthBelow(const SupportShape& shape, const glm::vec3& point, const glm::vec3& normal) {
+    return glm::dot(point - support(shape, -normal), normal);
+}
+
+// Whether a triangle lies behind a face and faces the other way, as the far side of a wall does. A shape that is pushed out of the face has then left the triangle too.
+bool onFarSide(const MetTriangle& face, const MetTriangle& triangle) {
+    if (glm::dot(face.normal, triangle.normal) >= 0.0f) return false;
+    for (const glm::vec3& corner : triangle.corners) {
+        if (glm::dot(corner - face.corners[0], face.normal) > CONTACT_TOLERANCE) return false;
+    }
+    return true;
+}
+
+// Takes the triangles out of @p met that the shape reached through a thin wall, and that would draw it on into the wall: the shape's center lies behind such a triangle, and the shape is no deeper in the face on the wall's other side.
+void dropFarSides(std::vector<MetTriangle>& met, const SupportShape& shape) {
+    const glm::vec3 center = middleOf(shape);
+    const auto depthIn     = [&](const MetTriangle& face) { return depthBelow(shape, face.corners[0], face.normal); };
+    for (size_t t = 0; t < met.size();) {
+        const MetTriangle& triangle = met[t];
+        const bool behind = glm::dot(center - triangle.corners[0], triangle.normal) <= 0.0f;
+        const bool drawsIn = behind && std::any_of(met.begin(), met.end(), [&](const MetTriangle& face) {
+            return onFarSide(face, triangle) && depthIn(face) <= depthIn(triangle);
+        });
+        if (drawsIn) met.erase(met.begin() + static_cast<std::ptrdiff_t>(t));
+        else ++t;
+    }
+}
+
 // The corners of the outline around points that lie in one plane, in order around the normal. A point that is left out lies inside it or at most CONTACT_TOLERANCE outside.
 void outlineOf(const std::vector<glm::vec3>& points, const glm::vec3& normal, std::vector<glm::vec3>& outline) {
     const auto furthestFrom = [&](const glm::vec3& from) {
@@ -1029,12 +1058,12 @@ Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float mar
 
     // From the center of the shape, where a float keeps the digits of a small gap.
     const bool box           = shape.kind == SupportShape::Kind::Box;
-    const glm::vec3 center   = box ? shape.box.center : (shape.capsule.a + shape.capsule.b) * 0.5f;
+    const glm::vec3 center   = middleOf(shape);
     const glm::vec3 about[3] = {corners[0] - center, corners[1] - center, corners[2] - center};
 
     // The depth along the normal of the face, and never along a shorter way out, which could change sides as the center moves.
     const glm::vec3 normal = face / std::sqrt(faceLenSq);
-    const float reach = glm::dot(corners[0] - support(shape, -normal), normal);
+    const float reach = depthBelow(shape, corners[0], normal);
     if (reach <= -margin) return Meeting::Apart;
 
     // A box's own faces as separating axes, and a corner of the triangle inside the box, each spare a search.
@@ -1109,6 +1138,7 @@ void contactTriangles(
         if (meeting == Meeting::PastEdge) scratch.pastEdge.push_back(triangle);
         if (firstOnly && !scratch.met.empty()) break;
     }
+    dropFarSides(scratch.met, shape);
 
     const size_t first = manifolds.size();
     const auto add = [&](ContactManifold& manifold) {

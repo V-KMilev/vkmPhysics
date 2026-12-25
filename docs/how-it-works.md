@@ -80,6 +80,8 @@ A `TriangleMesh` finds the triangles near a part with its tree, and a `HeightGri
 
 Otherwise only the triangle's edges and corners can push the part, as below. A crate lying across a sharp ridge meets both faces of the ridge from the side, and the ridge holds it.
 
+**Of the two sides of a thin wall, only one pushes a part.** A part that runs at a wall can reach out of its far side within a step. The triangles there face away from the part, so on their own they would draw it on into the wall. Such a triangle therefore does not push (`dropFarSides`). It is one that the center of the part lies behind, and that itself lies behind another triangle the part touches, which faces the other way and which the part is no deeper in. Once the part is pushed out of that other one, it has left both. A part whose center starts inside the wall leaves through the nearer side, as it leaves a box.
+
 One case falls through: a body that is placed with its center behind the face, and deeper than it reaches past a seam between two triangles. A box floor pushes such a body out from any depth.
 
 **Triangles in one plane give one manifold** (`contactFace`). A crate on flat ground then costs the solver the same on ten triangles as on one box. Each triangle first says by itself whether the part touches it. The first one that does gives a plane. The others belong to it when they face the same way and no corner of them is further than `CONTACT_TOLERANCE` off it. The side of the part that faces the plane is cut by each of these triangles, and the corners of all that remains are the points of the manifold, four at most as above. Ground that bends keeps one manifold for each plane.

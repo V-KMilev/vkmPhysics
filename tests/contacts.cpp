@@ -856,7 +856,7 @@ TEST("a part on a flat floor of triangles has one manifold, with the contacts of
     }
 }
 
-TEST("triangles share a manifold only where they lie in one plane and face the same way") {
+TEST("triangles share a manifold only where they lie in one plane") {
     // Two squares that meet at x = 1, with the far side of the second one raised.
     const auto hinge = [](float rise) {
         return std::vector<glm::vec3>{
@@ -869,14 +869,60 @@ TEST("triangles share a manifold only where they lie in one plane and face the s
     CHECK(contactsOf(hinge(-0.9f * CONTACT_TOLERANCE), plate).size() == 1u);
     CHECK(contactsOf(hinge(1.1f * CONTACT_TOLERANCE), plate).size() == 2u);
     CHECK(contactsOf(hinge(-1.1f * CONTACT_TOLERANCE), plate).size() == 2u);
+}
 
-    // Two triangles in one plane, one facing up and one down. A ball with its center over the first is pushed by both, each out of its own front.
-    const std::vector<glm::vec3> sheet = {{-2, 0, -2}, {-2, 0, 2}, {2, 0, -2}, {-2, 0, -2}, {2, 0, -2}, {-2, 0, 2}};
-    const std::vector<ContactManifold> fronts = contactsOf(sheet, supportOf(capsuleShape(glm::vec3(-1.0f, 0.1f, -1.0f), 0.2f, 0.0f)));
-    REQUIRE(fronts.size() == 2u);
-    CHECK_NEAR(fronts[0].contacts[0].penetration, 0.1f, 1e-6f);
-    CHECK_NEAR(fronts[1].contacts[0].penetration, 0.3f, 1e-6f);
-    CHECK(fronts[0].contacts[0].normal == -fronts[1].contacts[0].normal);
+// The two sides of a floor @p thick, its middle at a height of 0: a triangle that faces up and one that faces down.
+std::vector<glm::vec3> thinFloor(float thick) {
+    const float top = 0.5f * thick;
+    return {{-9, top, -9}, {-9, top, 9}, {9, top, -9}, {-9, -top, -9}, {9, -top, -9}, {-9, -top, 9}};
+}
+
+TEST("a shape that reaches through a thin floor of triangles is pushed out of the side its center is nearer to, and not by the other") {
+    const float radius = 0.2f;
+    for (const float thick : {0.0f, 0.01f, 0.05f}) {
+        for (const float height : {0.1f, 0.01f, -0.01f, -0.1f}) {
+            const glm::vec3 center(-3.0f, height, -3.0f);
+            const float out = height > 0.0f ? 1.0f : -1.0f;
+            const SupportShape shapes[] = {supportOf(boxShape(center, glm::vec3(radius))), supportOf(capsuleShape(center, radius, 0.0f))};
+            for (const SupportShape& shape : shapes) {
+                const std::vector<ContactManifold> manifolds = contactsOf(thinFloor(thick), shape);
+                REQUIRE(manifolds.size() == 1u);
+                for (int c = 0; c < manifolds[0].count; ++c) {
+                    CHECK(manifolds[0].contacts[c].normal == glm::vec3(0.0f, out, 0.0f));
+                    CHECK_NEAR(manifolds[0].contacts[c].penetration, 0.5f * thick + radius - std::fabs(height), 1e-6f);
+                }
+            }
+        }
+    }
+}
+
+TEST("a body that falls onto a thin floor of triangles comes to rest on it, however fast it lands") {
+    const float half = 0.3f;
+    for (const float thick : {0.0f, 0.01f, 0.045f}) {
+        for (const float speed : {3.0f, 6.0f, 9.0f}) {
+            for (int from = 0; from < 10; ++from) {
+                World world;
+                world.meshes.emplace_back(thinFloor(thick));
+                Body floor;
+                floor.motion = Motion::Static;
+                Part sides;
+                sides.shape = Shape::Triangles;
+                sides.mesh  = &world.meshes.back();
+                world.add(floor, {sides});
+                // Each starts a little higher than the one before, so it meets the floor at another moment of a step and sinks in by another depth.
+                const glm::vec3 above(-3.0f, 1.0f + 0.01f * static_cast<float>(from), -3.0f);
+                const uint32_t crate = world.box(above, glm::vec3(half));
+                const uint32_t ball  = world.capsule(above + glm::vec3(1.0f, 0.0f, 0.0f), half, 0.0f);
+                for (const uint32_t body : {crate, ball}) {
+                    world[body].linearVelocity = glm::vec3(0.0f, -speed, 0.0f);
+                    world[body].restitution    = 0.0f;
+                }
+                world.step(120);
+                CHECK_NEAR(world[crate].position.y, 0.5f * thick + half, MAX_SINK);
+                CHECK_NEAR(world[ball].position.y, 0.5f * thick + half, MAX_SINK);
+            }
+        }
+    }
 }
 
 TEST("a shape over the edge between two faces of a mesh or height grid touches them once at each of its points") {

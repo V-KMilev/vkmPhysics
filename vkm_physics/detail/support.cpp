@@ -68,4 +68,15 @@ glm::vec3 support(const SupportShape& shape, const glm::vec3& direction) {
     return glm::vec3(0.0f);
 }
 
+glm::vec3 middleOf(const SupportShape& shape) {
+    switch (shape.kind) {
+        case SupportShape::Kind::Box:     return shape.box.center;
+        case SupportShape::Kind::Capsule: return (shape.capsule.a + shape.capsule.b) * 0.5f;
+        case SupportShape::Kind::Points:  break;
+    }
+    glm::vec3 sum(0.0f);
+    for (uint32_t i = 0; i < shape.count; ++i) sum += shape.points[i];
+    return shape.count > 0 ? sum / static_cast<float>(shape.count) : sum;
+}
+
 } // namespace Vkm::Physics

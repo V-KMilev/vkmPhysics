@@ -16,18 +16,6 @@ struct Corner {
     glm::vec3 b;
 };
 
-// A point inside the shape.
-glm::vec3 middleOf(const SupportShape& shape) {
-    switch (shape.kind) {
-        case SupportShape::Kind::Box:     return shape.box.center;
-        case SupportShape::Kind::Capsule: return (shape.capsule.a + shape.capsule.b) * 0.5f;
-        case SupportShape::Kind::Points:  break;
-    }
-    glm::vec3 sum(0.0f);
-    for (uint32_t i = 0; i < shape.count; ++i) sum += shape.points[i];
-    return shape.count > 0 ? sum / static_cast<float>(shape.count) : sum;
-}
-
 Corner cornerAlong(const SupportShape& a, const SupportShape& b, const glm::vec3& dir) {
     const glm::vec3 onA = support(a, dir);
     const glm::vec3 onB = support(b, -dir);
