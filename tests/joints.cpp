@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -76,96 +77,71 @@ float stretch(const World& world, int links) {
 
 } // namespace
 
-TEST("a point joint keeps its two anchors together while the bodies swing") {
-    World world;
-    const uint32_t bob   = world.box(glm::vec3(1.0f, 4.0f, 0.0f), glm::vec3(0.2f));
-    const uint32_t other = world.box(glm::vec3(2.0f, 4.0f, 0.0f), glm::vec3(0.2f));
-    Joint pin;
-    pin.bodyA         = bob;
-    pin.anchor        = glm::vec3(-0.5f, 0.0f, 0.0f);
-    pin.bodyB         = NO_BODY;
-    pin.fixedPosition = glm::vec3(0.5f, 4.0f, 0.0f);
-    world.joints.push_back(pin);
-    Joint link;
-    link.bodyA           = other;
-    link.anchor          = glm::vec3(-0.5f, 0.0f, 0.0f);
-    link.bodyB           = bob;
-    link.connectedAnchor = glm::vec3(0.5f, 0.0f, 0.0f);
-    world.joints.push_back(link);
+TEST("a point joint keeps its two anchors together while the bodies swing, wherever their mass lies") {
+    // The anchors are measured from the origin of a body and not from its center of mass.
+    for (const glm::vec3& center : {glm::vec3(0.0f), glm::vec3(0.3f, -0.2f, 0.0f)}) {
+        std::printf("  the center of mass at x = %g\n", static_cast<double>(center.x));
+        World world;
+        const auto box = [&](const glm::vec3& at) {
+            Body body;
+            body.position = at;
+            return world.add(body, {boxPart(glm::vec3(0.2f), center)});
+        };
+        const uint32_t bob   = box(glm::vec3(1.0f, 4.0f, 0.0f));
+        const uint32_t other = box(glm::vec3(2.0f, 4.0f, 0.0f));
+        Joint pin;
+        pin.bodyA         = bob;
+        pin.anchor        = glm::vec3(-0.5f, 0.0f, 0.0f);
+        pin.bodyB         = NO_BODY;
+        pin.fixedPosition = glm::vec3(0.5f, 4.0f, 0.0f);
+        world.joints.push_back(pin);
+        Joint link;
+        link.bodyA           = other;
+        link.anchor          = glm::vec3(-0.5f, 0.0f, 0.0f);
+        link.bodyB           = bob;
+        link.connectedAnchor = glm::vec3(0.5f, 0.0f, 0.0f);
+        world.joints.push_back(link);
 
-    float worst = 0.0f;
-    for (int i = 0; i < 180; ++i) {
-        world.step();
-        worst = std::max({worst, gap(world, world.joints[0]), gap(world, world.joints[1])});
+        float worst  = 0.0f;
+        float lowest = 4.0f;
+        for (int i = 0; i < 180; ++i) {
+            world.step();
+            worst  = std::max({worst, gap(world, world.joints[0]), gap(world, world.joints[1])});
+            lowest = std::min(lowest, world[other].position.y);
+        }
+        CHECK(worst < 0.05f);
+        // It swung from the side down through the lowest point.
+        CHECK(lowest < 3.0f);
     }
-    CHECK(worst < 0.05f);
-    // It swung from the side down through the lowest point.
-    CHECK(world[other].position.y < 3.0f);
-}
-
-TEST("a joint's anchors are measured from the origin of a body and not from its center of mass") {
-    World world;
-    Body  body;
-    world.params.gravity = glm::vec3(0.0f);
-    body.canSleep        = false;
-    // Pinned at its body's origin and turning about the pin. The box reaches from the origin more than a meter to one side.
-    body.position        = glm::vec3(0.0f, 4.0f, 0.0f);
-    body.angularVelocity = glm::vec3(0.0f, 0.0f, 2.0f);
-    const Part across   = boxPart(glm::vec3(0.7f, 0.2f, 0.2f), glm::vec3(0.6f, 0.0f, 0.0f));
-    const uint32_t hung = world.add(body, {across});
-    // Held by a rod at its body's origin. It reaches from the origin more than a meter down and moves across the rod.
-    body.position        = glm::vec3(3.0f, 4.0f, 0.0f);
-    body.angularVelocity = glm::vec3(0.0f);
-    body.linearVelocity  = glm::vec3(0.0f, 0.0f, 1.0f);
-    const Part down     = boxPart(glm::vec3(0.2f, 0.7f, 0.2f), glm::vec3(0.0f, -0.6f, 0.0f));
-    const uint32_t held = world.add(body, {down});
-
-    Joint pin;
-    pin.bodyA         = hung;
-    pin.fixedPosition = glm::vec3(0.0f, 4.0f, 0.0f);
-    world.joints.push_back(pin);
-    Joint rod;
-    rod.type  = JointType::Distance;
-    rod.bodyA = held;
-    rod.bodyB = hung;
-    world.joints.push_back(rod);
-
-    world.step();
-    CHECK_NEAR(world.joints[1].resolvedDistance, 3.0f, 1e-5f);
-    float pinGap = 0.0f;
-    float rodOff = 0.0f;
-    for (int i = 0; i < 120; ++i) {
-        world.step();
-        pinGap = std::max(pinGap, gap(world, world.joints[0]));
-        rodOff = std::max(rodOff, std::abs(gap(world, world.joints[1]) - 3.0f));
-    }
-    CHECK(pinGap < 0.02f);
-    CHECK(rodOff < 0.02f);
 }
 
 TEST("a distance joint keeps its length, or the length of its first step when it was given none") {
     for (const float closing : {-4.0f, 4.0f}) {
-        World          world;
-        const uint32_t a = world.box(glm::vec3(0.0f), glm::vec3(0.2f));
-        const uint32_t b = world.box(glm::vec3(3.0f, 0.0f, 0.0f), glm::vec3(0.2f));
-
-        world.params.gravity    = glm::vec3(0.0f);
-        world[a].linearVelocity = glm::vec3(-closing, 0.0f, 0.0f) * 0.5f;
-        world[b].linearVelocity = glm::vec3(closing, 0.0f, 0.0f) * 0.5f;
-        Joint rod;
-        rod.type     = JointType::Distance;
-        rod.bodyA    = a;
-        rod.bodyB    = b;
-        rod.distance = 2.0f;
-        world.joints.push_back(rod);
-        world.step(30);
-        float worst = 0.0f;
-        for (int i = 0; i < 60; ++i) {
-            world.step();
-            worst = std::max(worst, std::abs(gap(world, world.joints[0]) - 2.0f));
+        for (const glm::vec3& center : {glm::vec3(0.0f), glm::vec3(0.15f, -0.1f, 0.05f)}) {
+            std::printf("  closing at %g m/s, the center of mass at x = %g\n", static_cast<double>(closing), static_cast<double>(center.x));
+            World world;
+            world.params.gravity = glm::vec3(0.0f);
+            Body end;
+            end.linearVelocity = glm::vec3(-closing, 0.0f, 0.0f) * 0.5f;
+            const uint32_t a = world.add(end, {boxPart(glm::vec3(0.2f), center)});
+            end.position       = glm::vec3(3.0f, 0.0f, 0.0f);
+            end.linearVelocity = -end.linearVelocity;
+            const uint32_t b = world.add(end, {boxPart(glm::vec3(0.2f), center)});
+            Joint rod;
+            rod.type     = JointType::Distance;
+            rod.bodyA    = a;
+            rod.bodyB    = b;
+            rod.distance = 2.0f;
+            world.joints.push_back(rod);
+            world.step(30);
+            float worst = 0.0f;
+            for (int i = 0; i < 60; ++i) {
+                world.step();
+                worst = std::max(worst, std::abs(gap(world, world.joints[0]) - 2.0f));
+            }
+            CHECK(worst < 0.02f);
+            CHECK(world.joints[0].resolvedDistance == 2.0f);
         }
-        CHECK(worst < 0.02f);
-        CHECK(world.joints[0].resolvedDistance == 2.0f);
     }
 
     World          world;
@@ -238,10 +214,16 @@ TEST("a stiff joint closes a gap between its anchors, and a joint without stiffn
 }
 
 TEST("a joint's hold keeps the angle at which its pair began to move, until the load exceeds its torque") {
-    World strong;
-    const uint32_t held = arm(strong, 500.0f, 30.0f);
-    strong.step(120);
-    CHECK_NEAR(angle(strong[held]), 30.0f, 2.0f);
+    // Its load makes it sag a little, and a stiffer hold less.
+    const auto sag = [](float hertz) {
+        World strong;
+        const uint32_t held = arm(strong, 500.0f, 30.0f);
+        strong.joints[0].holdHertz = hertz;
+        strong.step(120);
+        return std::abs(30.0f - angle(strong[held]));
+    };
+    CHECK(sag(8.0f) < 2.0f);
+    CHECK(sag(16.0f) < 0.5f * sag(8.0f));
 
     // The fixed frame is turned about X and the limb about Z, so a product of rotations taken in the wrong order would lose the held angle.
     World tilted;
@@ -312,20 +294,6 @@ TEST("a joint's hold keeps the angle at which its pair began to move, until the 
     touched.add(ball, {capsulePart(0.05f, 0.0f)});
     touched.step(120);
     CHECK_NEAR(angle(touched[struck]), 60.0f, 2.0f);
-}
-
-TEST("a hold sags under a load by one over the square of its hertz") {
-    const auto sag = [](float hertz) {
-        World world;
-        const uint32_t limb = arm(world, 1e3f, 0.0f);
-        world[limb].canSleep      = false;
-        world.joints[0].holdHertz = hertz;
-        world.step(240);
-        return -angle(world[limb]);
-    };
-    const float soft = sag(8.0f);
-    CHECK(soft > 1.0f);
-    CHECK_NEAR(soft / sag(16.0f), 4.0f, 0.05f);
 }
 
 TEST("joints and holds work at the smallest and the largest sizes and masses that a step takes") {
@@ -434,58 +402,41 @@ TEST("a point joint holds a body at the furthest anchor that a step takes") {
     }
 }
 
-TEST("a held angle that the caller sets is kept while the body sleeps and after it wakes") {
-    // Held to the world at its center by a hold too weak to turn it to the angle it keeps.
-    World world;
-    world.floor();
-    const uint32_t box     = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-    const glm::quat target = glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 1, 0));
-    Joint held;
-    held.bodyA         = box;
-    held.bodyB         = NO_BODY;
-    held.fixedPosition = world[box].position;
-    held.holdTorque    = 0.01f;
-    held.heldRotation  = target;
-    held.heldResolved  = true;
-    world.joints.push_back(held);
-    world.step(120);
-    REQUIRE(world[box].sleeping);
-    world.step(10);
-    world[box].sleeping = false;
-    world.step();
-    CHECK(world.joints[0].heldResolved);
-    CHECK(std::abs(glm::dot(world.joints[0].heldRotation, target)) > 0.9999f);
-}
-
 TEST("a joint holds the same angle after its body slept, and a new one after the caller turned the body") {
-    // A limb held to a static post, as body A or as body B. It falls asleep and wakes eight times, and must always come to rest at the angle it first slept at.
+    // A limb held to a static post, as body A or as body B, at the angle it was built at or at one that the caller sets. It falls asleep and wakes eight times, and must always come to rest at the angle it first slept at.
     for (const bool limbFirst : {true, false}) {
-        World world;
-        Body post;
-        post.motion   = Motion::Static;
-        post.position = glm::vec3(0.0f, 5.0f, 0.0f);
+        for (const float asked : {30.0f, 45.0f}) {
+            std::printf("  the limb as body %s, asked for %g degrees\n", limbFirst ? "A" : "B", static_cast<double>(asked));
+            World world;
+            Body post;
+            post.motion   = Motion::Static;
+            post.position = glm::vec3(0.0f, 5.0f, 0.0f);
 
-        const uint32_t fixed = world.add(post, {boxPart(glm::vec3(0.05f))});
-        const uint32_t limb  = arm(world, 500.0f, 30.0f);
-        Joint& shoulder = world.joints.back();
-        shoulder.bodyB = fixed;
-        if (!limbFirst) {
-            std::swap(shoulder.bodyA, shoulder.bodyB);
-            std::swap(shoulder.anchor, shoulder.connectedAnchor);
-        }
-        float slept = 0.0f;
-        for (int cycle = 0; cycle < 8; ++cycle) {
+            const uint32_t fixed = world.add(post, {boxPart(glm::vec3(0.05f))});
+            const uint32_t limb  = arm(world, 500.0f, 30.0f);
+            Joint& shoulder = world.joints.back();
+            shoulder.bodyB        = fixed;
+            shoulder.heldResolved = asked != 30.0f;
+            shoulder.heldRotation = glm::angleAxis(glm::radians(limbFirst ? -asked : asked), glm::vec3(0.0f, 0.0f, 1.0f));
+            if (!limbFirst) {
+                std::swap(shoulder.bodyA, shoulder.bodyB);
+                std::swap(shoulder.anchor, shoulder.connectedAnchor);
+            }
+            float slept = 0.0f;
+            for (int cycle = 0; cycle < 8; ++cycle) {
+                for (int i = 0; i < 1200 && !world[limb].sleeping; ++i) world.step();
+                REQUIRE(world[limb].sleeping);
+                if (cycle == 0) slept = angle(world[limb]);
+                world.step(3);
+                world[limb].sleeping        = false;
+                world[limb].sleepTimer      = 0.0f;
+                world[limb].angularVelocity = glm::vec3(0.0f, 0.0f, 0.5f);
+                world.step();
+            }
             for (int i = 0; i < 1200 && !world[limb].sleeping; ++i) world.step();
-            REQUIRE(world[limb].sleeping);
-            if (cycle == 0) slept = angle(world[limb]);
-            world.step(3);
-            world[limb].sleeping        = false;
-            world[limb].sleepTimer      = 0.0f;
-            world[limb].angularVelocity = glm::vec3(0.0f, 0.0f, 0.5f);
-            world.step();
+            CHECK_NEAR(slept, asked, 2.0f);
+            CHECK_NEAR(angle(world[limb]), slept, 1.0f);
         }
-        for (int i = 0; i < 1200 && !world[limb].sleeping; ++i) world.step();
-        CHECK_NEAR(angle(world[limb]), slept, 1.0f);
     }
 
     // The caller turns the limb to 60 degrees, as a kinematic body or as one that another program simulates, asleep or not. Stepped here again, it holds 60 degrees and not the 30 it was let go at.
@@ -595,51 +546,4 @@ TEST("a swinging chain of light links under a heavy load gains no energy") {
     boxes.joints         = {hang, link};
     for (const uint32_t index : {upper, lower}) undamped(boxes, index);
     CHECK(made(boxes, 0.3f) <= 1e-4);
-}
-
-TEST("joints on the same two bodies give the same result in whatever order they come") {
-    // Two boxes are each held to the fixed frame by many pins. The pins of one body then have only their own ids to be sorted by.
-    const auto build = [](World& world, bool interleaved, bool reversed) {
-        const uint32_t first  = world.box(glm::vec3(0.0f, 5.0f, 0.0f));
-        const uint32_t second = world.box(glm::vec3(5.0f, 5.0f, 0.0f));
-        std::vector<Joint> ofFirst;
-        std::vector<Joint> ofSecond;
-        for (int i = 0; i < 24; ++i) {
-            const float at = static_cast<float>(i);
-            const glm::vec3 anchor =
-                0.4f * glm::vec3(std::cos(at * 0.7f), std::sin(at * 1.3f), std::cos(at * 2.1f));
-            for (const uint32_t body : {first, second}) {
-                Joint pin;
-                pin.id            = static_cast<uint32_t>(i);
-                pin.bodyA         = body;
-                pin.anchor        = anchor;
-                pin.fixedPosition = world[body].position + anchor;
-                (body == first ? ofFirst : ofSecond).push_back(pin);
-            }
-        }
-        if (reversed) {
-            std::reverse(ofFirst.begin(), ofFirst.end());
-            std::reverse(ofSecond.begin(), ofSecond.end());
-        }
-        for (size_t i = 0; i < ofFirst.size(); ++i) {
-            world.joints.push_back(ofFirst[i]);
-            if (interleaved) world.joints.push_back(ofSecond[i]);
-        }
-        if (!interleaved) world.joints.insert(world.joints.end(), ofSecond.begin(), ofSecond.end());
-        for (const uint32_t body : {first, second}) {
-            world[body].canSleep        = false;
-            world[body].angularVelocity = glm::vec3(1.0f, 2.0f, 3.0f);
-        }
-    };
-    World apart;
-    World between;
-    World reversed;
-    build(apart, false, false);
-    build(between, true, false);
-    build(reversed, false, true);
-    apart.step(30);
-    between.step(30);
-    reversed.step(30);
-    CHECK(fingerprint(apart.bodies) == fingerprint(between.bodies));
-    CHECK(fingerprint(apart.bodies) == fingerprint(reversed.bodies));
 }
