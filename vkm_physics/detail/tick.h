@@ -152,9 +152,10 @@ struct SweptProxy {
 
 /// A body that moved far in the step, and one that it may have crossed.
 struct Crossing {
-    uint64_t key   = 0;  ///< Ids of the two, packed by pairKey
-    uint32_t self  = 0;  ///< The proxy of the body that is followed
-    uint32_t other = 0;  ///< The proxy of the other
+    uint64_t key    = 0;     ///< Ids of the two, packed by pairKey
+    float    turned = 0.0f;  ///< How far the body that is followed turned, radians
+    uint32_t self   = 0;     ///< The proxy of that body
+    uint32_t other  = 0;     ///< The proxy of the other
 };
 
 /**
@@ -239,7 +240,7 @@ struct Tick {
     std::vector<float>    coreDepth;      ///< How deep each body lay in what no contact pushes as the step began (holdFastBodies)
     std::vector<uint32_t> holdTriangles;  ///< Scratch: the triangles near a fast part's move (holdFastBodies)
 
-    std::vector<uint32_t>   fast;             ///< The proxies of the bodies with a part that moved further than its core's radius, triggers too (holdFastBodies)
+    std::vector<uint32_t>   fast;             ///< The proxies of the bodies with a part that moved further than its core's radius, triggers too, and with a trigger in the world those that their caller moved (holdFastBodies)
     std::vector<uint64_t>   sensed;           ///< Scratch: the keys of the pairs that touched a trigger as the step began, sorted (listCrossings)
     std::vector<SweptProxy> sweptFast;        ///< Scratch: the fast bodies, sorted along axis (listCrossings)
     std::vector<SweptProxy> sweptOthers;      ///< Scratch: what they may have crossed, sorted along axis (listCrossings)

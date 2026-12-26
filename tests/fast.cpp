@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
@@ -518,6 +520,54 @@ TEST("a trigger senses a body that crosses it once, however fast, where the body
     }
 }
 
+TEST("a trigger that its caller moves senses each body that it passes once, however fast, and so does one that its caller moves past a trigger") {
+    for (const float speed : {5.0f, 30.0f, 90.0f, 300.0f}) {
+        int once = 0;
+        for (int start = 0; start < 50; ++start) {
+            World world;
+            const float step = speed * world.params.dt;
+            const glm::vec3 velocity(speed, 0.0f, 0.0f);
+            const auto driven = [&](float z, bool trigger) {
+                Body moved;
+                moved.motion         = Motion::Kinematic;
+                moved.trigger        = trigger;
+                moved.linearVelocity = velocity;
+                moved.position       = glm::vec3(-1.0f - step * start / 50.0f, 0.0f, z);
+                return world.add(moved, {boxPart(glm::vec3(0.05f, 1.0f, 1.0f))});
+            };
+            const uint32_t blade = driven(0.0f, true);
+            const uint32_t cart  = driven(10.0f, false);
+            const uint32_t ball  = bullet(world, glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.0f));
+            const uint32_t slept = bullet(world, glm::vec3(0.0f, 0.05f - 1e-4f, 0.0f), glm::vec3(0.0f));
+            const uint32_t other = bullet(world, glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.0f));
+            world.floor(0.0f, glm::vec3(0.5f, 0.01f, 0.5f));
+            world[slept].sleeping  = true;
+            world[other].simulated = false;
+            Body gate;
+            gate.motion   = Motion::Static;
+            gate.trigger  = true;
+            gate.position = glm::vec3(0.0f, 0.0f, 10.0f);
+            const uint32_t line = world.add(gate, {boxPart(glm::vec3(0.01f, 1.0f, 1.0f))});
+
+            const std::pair<uint32_t, uint32_t> met[] = {{blade, ball}, {blade, slept}, {blade, other}, {line, cart}};
+            int times[4] = {};
+            bool was[4] = {};
+            while (world[blade].position.x < 1.0f) {
+                world[blade].position += velocity * world.params.dt;
+                world[cart].position  += velocity * world.params.dt;
+                world.step();
+                for (int i = 0; i < 4; ++i) {
+                    const bool now = touches(world, met[i].first, met[i].second);
+                    times[i] += now && !was[i];
+                    was[i] = now;
+                }
+            }
+            once += std::count(std::begin(times), std::end(times), 1) == 4 && world[slept].sleeping;
+        }
+        CHECK(once == 50);
+    }
+}
+
 TEST("a fast body senses and is sensed only where both may, up to where a wall holds it, and never in a replay") {
     World world;
     const auto lane = [&](float z, Motion motion, bool trigger) {
@@ -679,7 +729,7 @@ bool touchWhere(
 
 } // namespace
 
-TEST("a step names a trigger and a fast body exactly when the body starts in it or touches it on the way through") {
+TEST("a step names a trigger and a body exactly when the two start in touch or one goes through the other fast, whichever of them moves") {
     std::mt19937 random(17);
     std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
     const auto point = [&](float size) { return glm::vec3(unit(random), unit(random), unit(random)) * size; };
@@ -691,6 +741,7 @@ TEST("a step names a trigger and a fast body exactly when the body starts in it 
 
     constexpr int SAMPLES = 200;
     int crossed = 0;
+    int cut     = 0;
     int unseen  = 0;
     int untrue  = 0;
     for (int round = 0; round < 400; ++round) {
@@ -704,7 +755,10 @@ TEST("a step names a trigger and a fast body exactly when the body starts in it 
         if (sensor.motion != Motion::Static) sensor.linearVelocity = point(10.0f);
         sensor.angularDamping = 0.0f;
         sensor.linearDamping  = 0.0f;
-        const std::vector<Part> sensed = {shape()};
+        // Every other trigger that its caller moves is swung at a slow body, as a blade is by its hilt.
+        const bool swung = sensor.motion == Motion::Kinematic && round % 2 == 0;
+        std::vector<Part> sensed = {shape()};
+        if (swung) sensed[0].center = point(0.6f);
         const uint32_t trigger = world.add(sensor, sensed);
 
         const glm::vec3 way = glm::normalize(point(1.0f) + glm::vec3(0.0f, 0.0f, 0.01f));
@@ -716,6 +770,13 @@ TEST("a step names a trigger and a fast body exactly when the body starts in it 
         thrown.linearVelocity  = way * speed;
         thrown.angularVelocity = point(8.0f);
         thrown.position        = point(0.8f) - way * (speed * world.params.dt * (0.5f + 0.5f * unit(random)));
+        if (swung) {
+            thrown.linearVelocity  = point(10.0f);
+            thrown.angularVelocity = glm::vec3(0.0f);
+            thrown.position        = point(0.8f) + way * (speed * world.params.dt * (0.5f + 0.5f * unit(random)));
+            world[trigger].linearVelocity  = -way * speed;
+            world[trigger].angularVelocity = point(40.0f);
+        }
         const std::vector<Part> own = {shape()};
         const uint32_t flying = world.add(thrown, own);
         world.step();
@@ -747,10 +808,12 @@ TEST("a step names a trigger and a fast body exactly when the body starts in it 
         const bool must = began || (!ends && on > 2);
         const bool may  = began || (!ends && nearly > 0);
         crossed += !began && must;
+        cut     += !began && must && swung;
         unseen  += must && !named;
         untrue  += named && !may;
     }
     CHECK(crossed > 100);
+    CHECK(cut > 10);
     CHECK(unseen == 0);
     CHECK(untrue == 0);
 }

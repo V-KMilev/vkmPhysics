@@ -13,11 +13,13 @@
 namespace Vkm::Physics {
 
 /**
- * @brief How a body moves through one step: its center of mass along a straight line, the body about one axis.
+ * @brief How a body moves through one step: one point of it along a straight line, the body about an axis through that point.
+ *
+ * The point is its center of mass, or its origin when its caller moves it.
  */
 struct Move {
-    glm::vec3 from       = {0.0f, 0.0f, 0.0f};        ///< Its center of mass as the step began, world space
-    glm::vec3 by         = {0.0f, 0.0f, 0.0f};        ///< How far that center moves
+    glm::vec3 from       = {0.0f, 0.0f, 0.0f};        ///< That point as the step began, world space
+    glm::vec3 by         = {0.0f, 0.0f, 0.0f};        ///< How far that point moves
     glm::quat turnedFrom = {1.0f, 0.0f, 0.0f, 0.0f};  ///< Its rotation as the step began
     glm::vec3 turn       = {0.0f, 0.0f, 0.0f};        ///< How far it turns, an axis times an angle in radians
 };

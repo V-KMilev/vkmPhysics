@@ -37,16 +37,16 @@ struct Placed {
     glm::quat rotation = {1.0f, 0.0f, 0.0f, 0.0f};
 };
 
-// A part's skeleton, in its body's frame and measured from the center of mass: the part shrunk by its smallest half-size on every side, which leaves a point, a segment or a flat box.
+// A part's skeleton, in its body's frame and measured from the point that Move follows: the part shrunk by its smallest half-size on every side, which leaves a point, a segment or a flat box.
 struct Skeleton {
     glm::vec3 center = {0.0f, 0.0f, 0.0f};
     glm::vec3 half   = {0.0f, 0.0f, 0.0f};
     float     core   = 0.0f;  ///< Radius of the core around the skeleton, meters; zero for a part made of triangles
 };
 
-Skeleton skeletonOf(const Part& part, const glm::vec3& massCenter) {
+Skeleton skeletonOf(const Part& part, const glm::vec3& pivot) {
     Skeleton skeleton;
-    skeleton.center = part.center - massCenter;
+    skeleton.center = part.center - pivot;
     switch (part.shape) {
         case Shape::Box: {
             const float least = glm::min(
@@ -108,15 +108,27 @@ glm::quat rotationAt(const Move& move, float share) {
     return turned(move.turnedFrom, move.turn, share);
 }
 
-// How a body the solve moved goes through the step.
+// Whether the solve moved the body. Another one stands where its caller put it, or sleeps.
+bool isSolved(const Tick& tick, uint32_t body) {
+    return tick.solverBodies[body].invMass > 0.0f;
+}
+
+// The point of a body, in its own frame, that goes along a straight line in the step while the body turns about it: the center of mass, or the origin of one that its caller moves, whose velocity is the origin's.
+glm::vec3 pivotOf(const Tick& tick, uint32_t body) {
+    return isSolved(tick, body) ? tick.bodyFrames[body].model.center : glm::vec3(0.0f);
+}
+
+// How a body goes through the step.
 Move moveOf(const Tick& tick, uint32_t body) {
     const BodyFrame& frame = tick.bodyFrames[body];
     const SolverBody& solverBody = tick.solverBodies[body];
+    const Body& placed = tick.bodies[body];
+    const bool solved = isSolved(tick, body);
     Move move;
-    move.from       = frame.position + frame.rotation * frame.model.center;
-    move.by         = solverBody.position - move.from;
+    move.from       = frame.position + frame.rotation * pivotOf(tick, body);
+    move.by         = (solved ? solverBody.position : placed.position) - move.from;
     move.turnedFrom = frame.rotation;
-    move.turn       = solverBody.turn;
+    move.turn       = solved ? solverBody.turn : rotationBetween(frame.rotation, placed.rotation);
     return move;
 }
 
@@ -423,9 +435,9 @@ void trianglesNear(
 }
 
 // A part itself in a skeleton's place: a box with its corners and no core, or a capsule's segment with the whole capsule as its core.
-Skeleton wholeOf(const Part& part, const glm::vec3& massCenter) {
+Skeleton wholeOf(const Part& part, const glm::vec3& pivot) {
     const bool box = part.shape == Shape::Box;
-    Skeleton whole = skeletonOf(part, massCenter);
+    Skeleton whole = skeletonOf(part, pivot);
     if (box) whole.half = part.halfExtents;
     whole.core = box ? 0.0f : part.radius;
     return whole;
@@ -465,14 +477,14 @@ bool endsOn(const Advance& whole, const SupportShape& shape, float rounding) {
 // Lower @p passage to where @p part first touches @p other on its way. False when the two touch as the move ends.
 bool passPart(
     const Part& part,
-    const glm::vec3& massCenter,
+    const glm::vec3& pivot,
     const Move& move,
     const Part& other,
     const Pose& at,
     Passage& passage,
     NarrowphaseChunk& scratch
 ) {
-    const Advance whole  = advanceOf(wholeOf(part, massCenter), move);
+    const Advance whole  = advanceOf(wholeOf(part, pivot), move);
     const float rounding = other.shape == Shape::Capsule ? other.radius : 0.0f;
     const AABB reach     = reachOf(whole, bulgeOf(whole) + whole.skeleton.core + rounding + CONTACT_TOLERANCE);
 
@@ -529,7 +541,7 @@ bool passPart(
 Placed endOf(const Tick& tick, const ColliderProxy& proxy) {
     const SolverBody& solverBody = tick.solverBodies[proxy.body];
     const Body& body = tick.bodies[proxy.body];
-    if (solverBody.invMass == 0.0f) return {body.position, body.rotation};
+    if (!isSolved(tick, proxy.body)) return {body.position, body.rotation};
     const glm::vec3& center = tick.bodyFrames[proxy.body].model.center;
     return {solverBody.position - solverBody.rotation * center, solverBody.rotation};
 }
@@ -539,11 +551,11 @@ Passage passageOf(Tick& tick, const ColliderProxy& self, const ColliderProxy& ot
     const Placed placed = endOf(tick, other);
     const Pose at{placed.position, glm::mat3_cast(placed.rotation)};
     const Move move = seenFrom(moveOf(tick, self.body), tick.bodyFrames[other.body], placed);
-    const glm::vec3 massCenter = tick.bodyFrames[self.body].model.center;
+    const glm::vec3 pivot = pivotOf(tick, self.body);
     Passage passage;
     for (uint32_t i = self.firstPart; i < self.firstPart + self.partCount; ++i) {
         for (uint32_t j = other.firstPart; j < other.firstPart + other.partCount; ++j) {
-            if (!passPart(tick.parts[i], massCenter, move, tick.parts[j], at, passage, tick.crossingScratch)) {
+            if (!passPart(tick.parts[i], pivot, move, tick.parts[j], at, passage, tick.crossingScratch)) {
                 return Passage{};
             }
         }
@@ -554,7 +566,7 @@ Passage passageOf(Tick& tick, const ColliderProxy& self, const ColliderProxy& ot
 // The box around everything a body goes through in the step.
 AABB sweptBounds(const Tick& tick, const ColliderProxy& proxy) {
     // That of a body its caller moves already holds its whole move.
-    if (tick.solverBodies[proxy.body].invMass == 0.0f) return proxy.bounds;
+    if (!isSolved(tick, proxy.body)) return proxy.bounds;
     const Move move = moveOf(tick, proxy.body);
     AABB swept = proxy.bounds;
     swept.expand(AABB{swept.min + move.by, swept.max + move.by});
@@ -722,22 +734,28 @@ void holdFastBodies(Tick& tick, float dt) {
     tick.fast.clear();
     for (uint32_t k = 0; k < tick.ids.size(); ++k) {
         const SolverBody& solverBody = tick.solverBodies[k];
-        if (solverBody.invMass == 0.0f || tick.proxyOf[k] == NO_PROXY) continue;
+        const BodyFrame& frame = tick.bodyFrames[k];
+        const Body& placed = tick.bodies[k];
+        const bool solved = isSolved(tick, k);
+        const bool stands = frame.position == placed.position && frame.rotation == placed.rotation;
+        // The hold leaves what the solve did not move where it is, and only a trigger asks whether that crossed it.
+        if (!solved && (stands || tick.triggers.empty())) continue;
+        if (tick.proxyOf[k] == NO_PROXY) continue;
         const ColliderProxy& self = tick.proxies[tick.proxyOf[k]];
 
-        const BodyFrame& frame = tick.bodyFrames[k];
+        const glm::vec3 pivot = pivotOf(tick, k);
         const Move move = moveOf(tick, k);
         bool fast = false;
         const glm::mat3 began = glm::mat3_cast(frame.rotation);
         const glm::mat3 ended = glm::mat3_cast(solverBody.rotation);
         for (uint32_t i = self.firstPart; i < self.firstPart + self.partCount; ++i) {
-            const Skeleton skeleton = skeletonOf(tick.parts[i], frame.model.center);
+            const Skeleton skeleton = skeletonOf(tick.parts[i], pivot);
             if (skeleton.core <= 0.0f) continue;
             const Advance advance = advanceOf(skeleton, move);
             const float travel    = glm::length(move.by) + advance.spun;
             fast = fast || travel > skeleton.core;
             const bool deep = depth[k] * CORE_SIZE > skeleton.core * (1.0f - CORE_SIZE);
-            if (self.trigger || (!deep && travel + carriedMost <= skeleton.core)) continue;
+            if (!solved || self.trigger || (!deep && travel + carriedMost <= skeleton.core)) continue;
 
             AABB swept = AABB::empty();
             for (int corner = 0; corner < 8; ++corner) {
@@ -884,7 +902,8 @@ void listCrossings(Tick& tick) {
             std::min(idOf(fast.proxy), idOf(other.proxy)),
             std::max(idOf(fast.proxy), idOf(other.proxy))
         );
-        if (!std::binary_search(sensed.begin(), sensed.end(), key)) crossings.push_back({key, fast.proxy, other.proxy});
+        if (std::binary_search(sensed.begin(), sensed.end(), key)) return;
+        crossings.push_back({key, glm::length(moveOf(tick, tick.proxies[fast.proxy].body).turn), fast.proxy, other.proxy});
     };
     // Two that overlap are found from the one that starts first, or from both when they start together.
     eachStartingWithin(tick.sweptFast, tick.sweptOthers, tick.axis, consider);
@@ -893,9 +912,8 @@ void listCrossings(Tick& tick) {
     });
 
     // By id, so that the order of the bodies changes nothing. Two that are both fast are found from each of them. The one that turns further comes first and is followed, as seenFrom is exact only for small turns of the other.
-    const auto stillOf = [&](uint32_t proxy) { return -glm::length(tick.solverBodies[tick.proxies[proxy].body].turn); };
     std::sort(crossings.begin(), crossings.end(), [&](const Crossing& a, const Crossing& b) {
-        return std::make_tuple(a.key, stillOf(a.self), idOf(a.self)) < std::make_tuple(b.key, stillOf(b.self), idOf(b.self));
+        return std::make_tuple(a.key, -a.turned, idOf(a.self)) < std::make_tuple(b.key, -b.turned, idOf(b.self));
     });
     for (size_t i = 0; i < crossings.size(); ++i) {
         const Crossing& crossing = crossings[i];

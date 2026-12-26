@@ -255,15 +255,16 @@ One case is open. When a kinematic body turns far in a step, as a fast paddle do
 
 ### What a fast body crosses
 
-After the hold, the step follows each fast body once more, to where the hold left it, and looks for the triggers on its way. A trigger that is fast itself is followed too, past every body that is not `Static`. What is found only adds a pair to `touching()`: it pushes nothing, wakes nothing and changes nothing in the steps that come.
+After the hold, the step follows each fast body once more, to where the hold left it, and looks for the triggers on its way. One that its caller moves is followed as well, along the straight line and the turn that its velocities give. A trigger that is fast itself is followed past every body that is not `Static`, so a swung blade senses each body that it goes through. What is found only adds a pair to `touching()`: it pushes nothing, wakes nothing and changes nothing in the steps that come.
 
 **A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a trigger is sensed as far out as the narrowphase would sense it. One made of triangles is met from either side, by what goes through its surface.
 
 What stays open:
 
-- **A body that its caller moves**, a `Kinematic` one or one that another program simulates, is not followed, so it can still cross a trigger unseen. A trigger that its caller moves senses the fast bodies that cross it, but it can pass a slow one unseen.
 - **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of a trigger unseen, but never cross one that stands still.
-- **A trigger that spins** is taken as standing still, as a barrier is, and what crosses it is followed along a straight line and not along the arc. A body that brushes its edge can therefore be missed, or named though it passed just beside.
+- **Two that both turn** are not both followed along their arcs. The one that turns further is, and the other is taken as standing still where it ends, as a barrier is. A body that brushes the edge of the two can therefore be missed, or named though it passed just beside.
+- **A trigger that turns by more than some 45 degrees in the step,** over a small body and past it, can miss it.
+- **A body made of triangles** has no core, so it is never fast. A trigger of triangles that its caller moves senses the fast bodies that it meets, and can pass a slow one unseen.
 
 ## Sleeping
 
