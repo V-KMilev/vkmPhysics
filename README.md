@@ -91,6 +91,8 @@ A `Body` is one solid thing: a pose, velocities, a mass and a surface. Its shape
 
 Two numbers describe a surface. **Restitution** is how much a body bounces, from 0 for not at all to 1 for a full bounce. **Friction** is how strongly it resists sliding. `surfaceVelocity` makes a surface run along itself, as a belt's does, and `acceleration` pulls one body besides gravity, as a thruster or a magnet does.
 
+**A push:** `pushed` gives a body the velocities that an impulse at a point of the world leaves it with, as a shot, a kick or a blast does. Off the body's center of mass it spins the body too.
+
 A **trigger** is a body that only senses: what overlaps it as a step begins, and what crosses it within the step, however fast either of the two moves. One made of triangles is hollow: it senses what touches its surface, not what is wholly inside. A body's layers decide which others it collides with (`layersCollide`).
 
 **Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, when gravity changes, or when the game gives it a velocity.
@@ -187,7 +189,7 @@ Each header is under `vkm_physics/`. The library's own headers are under `vkm_ph
 
 | Header                      | What                                                                                                                                                                                                                                 |
 |-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `stepper.h`                 | `Stepper`, `StepParams`, `unfit` with its `Unfit` and `said`, `coasted`, and the limits `MAX_DT`, `MIN_SUB_STEPS` and `MAX_ACCELERATION`                                                                                             |
+| `stepper.h`                 | `Stepper`, `StepParams`, `unfit` with its `Unfit` and `said`, `coasted`, `pushed`, and the limits `MAX_DT`, `MIN_SUB_STEPS` and `MAX_ACCELERATION`                                                                                   |
 | `body.h`                    | `Body`, `Motion`, `NO_BODY`, `layersCollide`, and the limits on mass, speed, turn and load: `MIN_MASS`, `MAX_MASS`, `MAX_INERTIA_SPREAD`, `MAX_SPEED`, `MAX_TURN`, `MAX_CONTACT_LOAD`, `RESTITUTION_THRESHOLD`, `MAX_RECOVERY_SPEED` |
 | `part.h`                    | `Part`, `Shape`, `partBounds`, `bodyBounds`, the limits `MIN_SIZE` and `MAX_EXTENT`, and `CORE_SIZE`                                                                                                                                 |
 | `joint.h`                   | `Joint`, `JointType`, and the limits `MAX_ANCHOR_SPREAD` and `MAX_JOINT_LOAD`                                                                                                                                                        |

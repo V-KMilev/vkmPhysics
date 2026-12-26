@@ -779,6 +779,22 @@ Body coasted(const Body& body, const std::vector<Part>& parts, const StepParams&
     return ahead;
 }
 
+Body pushed(const Body& body, const std::vector<Part>& parts, const glm::vec3& impulse, const glm::vec3& at) {
+    if (body.motion != Motion::Dynamic) return body;
+    const Part* own = parts.data() + body.firstPart;
+    const MassModel model = MassModel::of(own, body.partCount, bodyBounds(own, body.partCount));
+    const glm::mat3 axes = glm::mat3_cast(body.rotation);
+    const glm::vec3 center = axes * model.center;
+    const glm::vec3 twist  = glm::cross(at - body.position - center, impulse);
+    const glm::vec3 turn   = axes * (inverseInertiaLocal(body, model) * (twist * axes));
+
+    Body after = body;
+    after.angularVelocity += turn;
+    // The velocity is the origin's, which the turn about the center of mass moves too.
+    after.linearVelocity  += impulse / body.mass - glm::cross(turn, center);
+    return after;
+}
+
 struct Stepper::State {
     Tick         tick;
     StepContacts last;              ///< The last step's, for this one to start from
