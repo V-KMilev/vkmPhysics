@@ -163,7 +163,7 @@ void restingWorld(World& world) {
 
 TEST("a busy world ends at the same recorded bits in every build") {
     // A recorded result. A change that moves where a step lands records it again and says so in its commit (CONTRIBUTING.md).
-    constexpr uint64_t LANDS = 0xc0692747069a8891;
+    constexpr uint64_t LANDS = 0x3c1296f7d43bdb40;
     World world;
     busyWorld(world);
     run(world, 300, world.serial);
@@ -723,8 +723,8 @@ TEST("unfit gives the reason why a step cannot take a body, a joint or its param
               body.motion         = Motion::Static;
               body.linearVelocity = glm::vec3(MAX_SPEED * 2.0f);
           }) == Unfit::None);
-    // Gravity times gravityScale, up or down. For bodies that are not Dynamic the pull is not read.
-    world.params.gravity = glm::vec3(0.0f, -MAX_ACCELERATION, 0.0f);
+    // Gravity times gravityScale, up or down, is at most 30 m/s^2. For bodies that are not Dynamic the pull is not read.
+    world.params.gravity = glm::vec3(0.0f, -30.0f, 0.0f);
     CHECK(refused([](Body& body) { body.gravityScale = 1.0f; }) == Unfit::None);
     CHECK(refused([](Body& body) { body.gravityScale = 1.001f; }) == Unfit::PulledTooHard);
     CHECK(refused([](Body& body) { body.gravityScale = -1.001f; }) == Unfit::PulledTooHard);

@@ -18,7 +18,7 @@ inline constexpr float MAX_DT = 1.0f / 60.0f;  ///< The longest step, seconds (d
 
 inline constexpr int MIN_SUB_STEPS = 4;  ///< The fewest sub-steps in a step (docs/how-it-works.md, "Why at least four sub-steps")
 
-inline constexpr float MAX_ACCELERATION = 20.0f;  ///< The most that a Dynamic body's pull, gravity at its gravityScale and its acceleration, may be, m/s^2 (docs/how-it-works.md, "The domain")
+inline constexpr float MAX_ACCELERATION = 30.0f;  ///< The most that a Dynamic body's pull, gravity at its gravityScale and its acceleration, may be, m/s^2 (docs/how-it-works.md, "The domain")
 
 /// What a step is told besides its bodies, parts and joints.
 struct StepParams {

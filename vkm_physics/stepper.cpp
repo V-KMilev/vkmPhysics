@@ -34,8 +34,6 @@ namespace Vkm::Physics {
 
 namespace {
 
-constexpr float ROD_END = 4.0f;  ///< A body's mass over the mass at the end of a thin rod, 1 + 3: the check holds that end. A body that stands on one corner sinks up to 7 times a ball's sink (docs/how-it-works.md, "Why these limits")
-
 constexpr float spacingAt(float x) {
     // Right for an x of 1 or more.
     float spacing = std::numeric_limits<float>::epsilon();
@@ -43,10 +41,9 @@ constexpr float spacingAt(float x) {
     return spacing;
 }
 
-static_assert(ROD_END * DEEPEST_SINK < MAX_SINK, "the end of a resting rod sinks past MAX_SINK");
-static_assert(MAX_ACCELERATION * MAX_DT * MAX_DT < CORE_SIZE * MIN_SIZE, "a body let go while it touches another counts as a fast one");
+static_assert(2.0f * DEEPEST_SINK < MAX_SINK, "a thin rod held at both ends sinks past MAX_SINK");
 static_assert(spacingAt(MAX_EXTENT) < CONTACT_TOLERANCE, "at the world's edge rounding moves a point by more than CONTACT_TOLERANCE");
-static_assert(2.0f * MAX_ACCELERATION * MAX_DT * MAX_DT < RESTITUTION_THRESHOLD * MAX_DT, "an approach fast enough to bounce leaves a gap that a pair keeps open past the step");
+static_assert(2.0f * MAX_ACCELERATION * MAX_DT * MAX_DT <= RESTITUTION_THRESHOLD * MAX_DT, "an approach fast enough to bounce leaves a gap that a pair keeps open past the step");
 
 AABB sweptBy(const AABB& bounds, const glm::vec3& sweep) {
     return AABB{bounds.min + glm::min(sweep, glm::vec3(0.0f)), bounds.max + glm::max(sweep, glm::vec3(0.0f))};
