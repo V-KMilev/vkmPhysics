@@ -19,8 +19,8 @@ using namespace Vkm::PhysicsTest;
 
 namespace {
 
-uint32_t bullet(World& world, const glm::vec3& from, const glm::vec3& velocity) {
-    const uint32_t ball = world.capsule(from, 0.05f, 0.0f);
+uint32_t bullet(World& world, const glm::vec3& from, const glm::vec3& velocity, float radius = 0.05f) {
+    const uint32_t ball = world.capsule(from, radius, 0.0f);
     world[ball].linearVelocity     = velocity;
     world[ball].linearDamping      = 0.0f;
     world.params.gravity           = glm::vec3(0.0f);
@@ -629,16 +629,17 @@ TEST("each fast body is sensed by the triggers on its own way, among many of bot
     CHECK(world.stepper.touching().size() == static_cast<size_t>(sensed));
 }
 
-TEST("a trigger made of triangles senses a fast body that crosses its surface from either side") {
+TEST("a trigger made of triangles senses a body that crosses its surface once, at any speed, from either side and however small its triangles are") {
     for (const float way : {1.0f, -1.0f}) {
-        for (const float speed : {20.0f, 90.0f, 300.0f}) {
+        for (const float speed : {3.0f, 20.0f, 90.0f, 300.0f}) {
             int once = 0;
             for (int start = 0; start < 20; ++start) {
                 World world;
-                const uint32_t trigger = world.meshFloor(0.0f, 4.0f, 4);
+                const uint32_t trigger = world.meshFloor(0.0f, 4.0f, 40);
                 world[trigger].trigger = true;
-                const float step = speed * world.params.dt;
-                const uint32_t ball = bullet(world, glm::vec3(0.3f, -way * (1.0f + step * start / 20.0f), 0.2f), glm::vec3(0.0f, way * speed, 0.0f));
+                const float step   = speed * world.params.dt;
+                const float radius = start % 2 == 0 ? 0.05f : 0.4f;
+                const uint32_t ball = bullet(world, glm::vec3(0.3f, -way * (1.0f + step * start / 20.0f), 0.2f), glm::vec3(0.0f, way * speed, 0.0f), radius);
                 int times = 0;
                 bool was = false;
                 while (world[ball].position.y * way < 1.0f) {

@@ -199,7 +199,7 @@ float overlapOf(const BoxShape& box, const glm::vec3* triangle) {
 std::vector<ContactManifold> contactsOf(const std::vector<glm::vec3>& triangles, const SupportShape& shape) {
     TriangleScratch scratch;
     std::vector<ContactManifold> manifolds;
-    contactTriangles(triangles.data(), triangles.size() / 3, shape, false, scratch, manifolds);
+    contactTriangles(triangles.data(), triangles.size() / 3, shape, scratch, manifolds);
     return manifolds;
 }
 

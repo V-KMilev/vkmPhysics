@@ -303,11 +303,19 @@ void collidePair(
             corners(meshPart, chunk.meshCandidates[t], held);
             for (int c = 0; c < 3; ++c) held[c] = place.position + place.basis * held[c];
         }
+        if (trigger) {
+            for (size_t t = 0; t < chunk.meshCandidates.size() && !sensed; ++t) {
+                if (!senseTriangle(chunk.meshCorners.data() + 3 * t, other, scratch[0])) continue;
+                if (!meshIsA) scratch[0].normal = -scratch[0].normal;
+                record(1);
+            }
+            return;
+        }
         chunk.meshManifolds.clear();
-        contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, trigger, chunk.triangles, chunk.meshManifolds);
+        contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds);
         // Gaps only for a shape that touches no triangle. One that lies on them needs none, and the faces and edges it meets are told apart by depth, which a margin would change.
         if (chunk.meshManifolds.empty() && margin > 0.0f) {
-            contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, trigger, chunk.triangles, chunk.meshManifolds, margin);
+            contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds, margin);
         }
         for (const ContactManifold& manifold : chunk.meshManifolds) {
             // The normals point from the triangles to the shape.

@@ -12,7 +12,6 @@
 
 #include "vkm_physics/detail/body_frame.h"
 #include "vkm_physics/detail/gjk.h"
-#include "vkm_physics/detail/narrowphase.h"
 #include "vkm_physics/detail/pairs.h"
 #include "vkm_physics/detail/part_triangles.h"
 #include "vkm_physics/detail/profile.h"
@@ -463,14 +462,6 @@ bool endsOn(const Advance& whole, const SupportShape& shape, float rounding) {
     return glm::length(onPart - onShape) <= whole.skeleton.core + rounding;
 }
 
-// The part where its move ends, as the narrowphase asks for a shape.
-SupportShape shapeAtEnd(const Advance& whole, const Part& part) {
-    const BoxShape end = skeletonAt(whole, 1.0f);
-    if (part.shape == Shape::Box) return supportOf(end);
-    const glm::vec3 up = end.axes[1] * part.halfHeight;
-    return supportOf(CapsuleShape{end.center - up, end.center + up, part.radius});
-}
-
 // Lower @p passage to where @p part first touches @p other on its way. False when the two touch as the move ends.
 bool passPart(
     const Part& part,
@@ -520,15 +511,13 @@ bool passPart(
             for (size_t t = 0; t < candidates.size(); ++t) corners(other, candidates[t], points.data() + 3 * t);
             for (glm::vec3& point : points) point = center + at.basis * point;
 
-            // Which triangles push depends on where the body came from, so the narrowphase itself is asked about the end. On its way the body touches a triangle from either side.
-            scratch.meshManifolds.clear();
-            contactTriangles(points.data(), candidates.size(), shapeAtEnd(whole, part), true, scratch.triangles, scratch.meshManifolds);
-            if (!scratch.meshManifolds.empty()) return false;
-
             for (size_t t = 0; t < candidates.size(); ++t) {
                 glm::vec3 cut[MAX_CUT_CORNERS] = {points[3 * t], points[3 * t + 1], points[3 * t + 2]};
                 const int count = cutToBox(cut, 3, reach);
-                if (count > 0) passShape(advance, supportOfPoints(cut, static_cast<uint32_t>(count)), 0.0f, passage);
+                if (count == 0) continue;
+                const SupportShape triangle = supportOfPoints(cut, static_cast<uint32_t>(count));
+                if (endsOn(whole, triangle, 0.0f)) return false;
+                passShape(advance, triangle, 0.0f, passage);
             }
             return true;
         }
