@@ -32,7 +32,7 @@ A step does this, in order:
 5. **It wakes every sleeping island that something disturbs** ([sleeping](#sleeping)).
 6. **It solves** each island's contacts and joints together in sub-steps, and moves the poses in each of them. The islands run on the caller's `Workers` ([islands on threads](#islands-on-threads)).
 7. **It holds fast bodies** at the surfaces they would have passed through.
-8. **It marks the contacts that touched** ([what touches](#what-touches)), and names the triggers that a fast body crossed ([what a fast body crosses](#what-a-fast-body-crosses)).
+8. **It marks the contacts that touched** ([what touches](#what-touches)), and names what a fast body crossed ([what a fast body crosses](#what-a-fast-body-crosses)).
 9. **It writes the result back** and puts islands that have rested long enough to sleep.
 
 A step writes an in-and-out field of a body only when it has a new value for it, and it always writes the out fields:
@@ -112,7 +112,7 @@ A point that bounces came in faster than `RESTITUTION_THRESHOLD`, a speed that c
 
 ### What touches
 
-A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other, and one that crossed within the step by the point where the two first met.
+A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other. Two of which one crossed the other within the step are named by the point where they first met.
 
 ## The solver
 
@@ -215,7 +215,7 @@ The limit exists because a contact is found once a step. A corner that has just 
 
 Contacts are found where the bodies are when the step begins. A small body that is fast enough to cross a thin floor in one step would be past it without ever touching it. After the solve, the step therefore follows the fast bodies along their move and stops those that would pass through a surface. This is the **fast-body hold**.
 
-It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one.
+It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one, but it says that the two met ([what a fast body crosses](#what-a-fast-body-crosses)).
 
 ### The skeleton and the core
 
@@ -255,16 +255,19 @@ One case is open. When a kinematic body turns far in a step, as a fast paddle do
 
 ### What a fast body crosses
 
-After the hold, the step follows each fast body once more, to where the hold left it, and looks for the triggers on its way. One that its caller moves is followed as well, along the straight line and the turn that its velocities give. A trigger that is fast itself is followed past every body that is not `Static`, so a swung blade senses each body that it goes through. What is found only adds a pair to `touching()`: it pushes nothing, wakes nothing and changes nothing in the steps that come.
+After the hold, the step follows each fast body once more, to where the hold left it, and looks for what the hold let it through: triggers, and `Dynamic` bodies such as a crate or a character. One that its caller moves is followed as well, along the straight line and the turn that its velocities give, but only past triggers. A trigger that is fast itself is followed past every body that is not `Static`, so a swung blade senses each body that it goes through.
 
-**A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a trigger is sensed as far out as the narrowphase would sense it. One made of triangles is met from either side, by what goes through its surface.
+What is found only adds a pair to `touching()`, with the point, the normal and the speed of the moment when the two first touched. It pushes nothing, wakes nothing and changes nothing in the steps that come. A body that goes through several in one step names each of them, in the order of their ids and not of its way.
+
+**A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a pair is found as far out as the narrowphase would find it. A trigger made of triangles is met from either side, by what goes through its surface.
 
 What stays open:
 
-- **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of a trigger unseen, but never cross one that stands still.
-- **Two that both turn** are not both followed along their arcs. The one that turns further is, and the other is taken as standing still where it ends, as a barrier is. A body that brushes the edge of the two can therefore be missed, or named though it passed just beside.
+- **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of another body unseen, but never cross one that stands still.
+- **A body that ends the step inside a `Dynamic` one** is named in the next step, by a contact like any other. The point then lies where the two overlap, and the speed can be zero, because past the middle the way out leads ahead.
+- **Two that both turn** are not both followed along their arcs. The one that turns further is, and the other is taken as standing still where it ends, as a barrier is. A body that brushes the edge of the two can therefore be missed, or named though it passed just beside. A ball that rolls does not count as turning, nor a capsule that rolls about its own axis.
 - **A trigger that turns by more than some 45 degrees in the step,** over a small body and past it, can miss it.
-- **A body made of triangles** has no core, so it is never fast. A trigger of triangles that its caller moves senses the fast bodies that it meets, and can pass a slow one unseen.
+- **A part made of triangles** has no core, so it is not followed. A trigger of triangles that its caller moves senses the fast bodies that it meets, and can pass a slow one unseen.
 
 ## Sleeping
 

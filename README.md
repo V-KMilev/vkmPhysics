@@ -97,7 +97,7 @@ A **trigger** is a body that only senses: what overlaps it as a step begins, and
 
 **Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, when gravity changes, or when the game gives it a velocity.
 
-**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. A trigger senses it as well. It can pass a `Dynamic` body unseen once it moves further in a step than the two are thick. For a bullet, [cast](#casts) along its way.
+**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. A `Dynamic` body cannot stop it once it moves further in a step than the two are thick, but `touching()` names each one that it flies through, and each trigger. For a bullet, [cast](#casts) along its way instead: that costs less, and it can stop at the hit.
 
 More: [sleeping](docs/how-it-works.md#sleeping), [fast bodies](docs/how-it-works.md#fast-bodies).
 
@@ -120,7 +120,7 @@ After a step, `manifolds()` says where bodies touched. A **manifold** is where o
 - its **normal**, the direction straight out of the surface, from body A to body B,
 - its **impulse**, which is how hard the step pushed there: a force times the time it acts.
 
-`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here, with the first point the step finds, or the one where a fast body came in.
+`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. What a trigger senses and what a fast body flies through have no manifold, so they are found only here: with the first point the step finds, or the one where the two met on the way.
 
 More: [the narrowphase](docs/how-it-works.md#the-narrowphase).
 

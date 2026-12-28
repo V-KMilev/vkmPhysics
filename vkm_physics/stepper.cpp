@@ -334,7 +334,7 @@ void prepare(
     tick.proxies.clear();
     tick.proxyOf.clear();
     tick.barriers.clear();
-    tick.triggers.clear();
+    tick.hasTrigger = false;
     tick.shapeBoxes.clear();
     tick.shapeBoxBounds.clear();
     tick.shapeCapsules.clear();
@@ -386,10 +386,8 @@ void prepare(
             }
             tick.proxyOf[k] = static_cast<uint32_t>(tick.proxies.size());
             // What no contact pushes is a barrier to a fast body.
-            if ((frame.invMass == 0.0f || !body.simulated) && !proxy.trigger) {
-                tick.barriers.push_back(tick.proxyOf[k]);
-            }
-            if (proxy.trigger) tick.triggers.push_back(tick.proxyOf[k]);
+            if (!proxy.trigger && !isIslandMember(tick, k)) tick.barriers.push_back(tick.proxyOf[k]);
+            tick.hasTrigger = tick.hasTrigger || proxy.trigger;
             tick.proxies.push_back(proxy);
         }
     }

@@ -630,15 +630,16 @@ float closingSpeed(
     const Tick& tick,
     uint32_t a,
     uint32_t b,
-    const glm::vec3& point,
+    const glm::vec3& onA,
+    const glm::vec3& onB,
     const glm::vec3& normal
 ) {
-    const auto velocityOf = [&](uint32_t k) {
+    const auto velocityOf = [&](uint32_t k, const glm::vec3& point) {
         const Body& body = tick.bodies[k];
         if (body.motion == Motion::Static) return glm::vec3(0.0f);
         return body.linearVelocity + glm::cross(spinHeld(body), point - tick.bodyFrames[k].position);
     };
-    return std::max(glm::dot(velocityOf(a) - velocityOf(b), normal), 0.0f);
+    return std::max(glm::dot(velocityOf(a, onA) - velocityOf(b, onB), normal), 0.0f);
 }
 
 void listTouches(Tick& tick, bool replaying) {
@@ -651,7 +652,7 @@ void listTouches(Tick& tick, bool replaying) {
         touch.a = pair.bodyA;
         touch.b = pair.bodyB;
         const auto meet = [&](const glm::vec3& point, const glm::vec3& normal) {
-            const float speed = closingSpeed(tick, pair.bodyA, pair.bodyB, point, normal);
+            const float speed = closingSpeed(tick, pair.bodyA, pair.bodyB, point, point, normal);
             if (pair.touched && speed <= touch.speed) return;
             pair.touched = true;
             touch.point  = point;

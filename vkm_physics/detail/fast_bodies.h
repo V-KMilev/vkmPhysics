@@ -70,9 +70,9 @@ void payRise(glm::vec3& velocity, const glm::vec3& down, float owed);
 void holdFastBodies(Tick& tick, float dt);
 
 /**
- * @brief Add to Tick::touching each trigger and body that crossed within the step, touching neither as it began nor as it ends (docs/how-it-works.md, "What a fast body crosses").
+ * @brief Add to Tick::touching each pair of which one crossed the other within the step, touching neither as it began nor as it ends: a trigger and a body, or two that contacts push (docs/how-it-works.md, "What a fast body crosses").
  *
- * Only the bodies in Tick::fast are followed.
+ * One of the two is in Tick::fast.
  *
  * @param tick The step, which is no replay, after holdFastBodies and listTouches.
  */
