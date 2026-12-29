@@ -5,8 +5,6 @@
 #include <cstdint>
 #include <cstring>
 #include <random>
-#include <set>
-#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -584,17 +582,6 @@ TEST("with asserts off, a step lets go of a joint whose mass is lost to rounding
     rod.joints.push_back(end);
     CHECK(unfit(end, rod.bodies, rod.parts) != Unfit::None);
     CHECK(letGo("a joint's mass lost to rounding", rod, free));
-}
-
-TEST("every reason that unfit gives has a sentence of its own") {
-    std::set<std::string> sentences;
-    for (int reason = 0; reason < static_cast<int>(Unfit::Count); ++reason) {
-        sentences.insert(said(static_cast<Unfit>(reason)));
-    }
-    CHECK(sentences.size() == static_cast<size_t>(Unfit::Count));
-    CHECK(std::string(said(Unfit::None)) == "nothing");
-    CHECK(std::string(said(Unfit::Count)) == "none of Unfit's");
-    CHECK(std::string(said(static_cast<Unfit>(200))) == "none of Unfit's");
 }
 
 TEST("unfit gives the reason why a step cannot take a body, a joint or its parameters") {

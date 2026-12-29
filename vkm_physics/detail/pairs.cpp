@@ -65,16 +65,6 @@ uint64_t hashOf(const T& value, uint64_t hash) {
     return hashBytes(&value, sizeof(value), hash);
 }
 
-// How fast the bodies of @p pair came together at @p point, along @p normal from A to B. The caller's bodies still have the velocities from before the solve: a touch tells how hard the two struck.
-float closingSpeed(const Tick& tick, const StepPair& pair, const glm::vec3& point, const glm::vec3& normal) {
-    const auto velocityOf = [&](uint32_t k) {
-        const Body& body = tick.bodies[k];
-        if (body.motion == Motion::Static) return glm::vec3(0.0f);
-        return body.linearVelocity + glm::cross(spinHeld(body), point - tick.bodyFrames[k].position);
-    };
-    return std::max(glm::dot(velocityOf(pair.bodyA) - velocityOf(pair.bodyB), normal), 0.0f);
-}
-
 // Where a part made of triangles stands as the step begins. From its body's origin and not from the center of mass, which moves when a grid is written to.
 Pose placeOf(const Tick& tick, const ColliderProxy& proxy, const Part& part) {
     const BodyFrame& frame = tick.bodyFrames[proxy.body];
@@ -313,11 +303,19 @@ void collidePair(
             corners(meshPart, chunk.meshCandidates[t], held);
             for (int c = 0; c < 3; ++c) held[c] = place.position + place.basis * held[c];
         }
+        if (trigger) {
+            for (size_t t = 0; t < chunk.meshCandidates.size() && !sensed; ++t) {
+                if (!senseTriangle(chunk.meshCorners.data() + 3 * t, other, scratch[0])) continue;
+                if (!meshIsA) scratch[0].normal = -scratch[0].normal;
+                record(1);
+            }
+            return;
+        }
         chunk.meshManifolds.clear();
-        contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, trigger, chunk.triangles, chunk.meshManifolds);
+        contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds);
         // Gaps only for a shape that touches no triangle. One that lies on them needs none, and the faces and edges it meets are told apart by depth, which a margin would change.
         if (chunk.meshManifolds.empty() && margin > 0.0f) {
-            contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, trigger, chunk.triangles, chunk.meshManifolds, margin);
+            contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds, margin);
         }
         for (const ContactManifold& manifold : chunk.meshManifolds) {
             // The normals point from the triangles to the shape.
@@ -628,6 +626,21 @@ void findStirred(Tick& tick, const std::vector<Joint>& joints, const StepContact
     stirOnJoints(tick, live);
 }
 
+float closingSpeed(
+    const Tick& tick,
+    uint32_t a,
+    uint32_t b,
+    const glm::vec3& point,
+    const glm::vec3& normal
+) {
+    const auto velocityOf = [&](uint32_t k) {
+        const Body& body = tick.bodies[k];
+        if (body.motion == Motion::Static) return glm::vec3(0.0f);
+        return body.linearVelocity + glm::cross(spinHeld(body), point - tick.bodyFrames[k].position);
+    };
+    return std::max(glm::dot(velocityOf(a) - velocityOf(b), normal), 0.0f);
+}
+
 void listTouches(Tick& tick, bool replaying) {
     VKM_PHYSICS_ZONE("Physics/Touches");
 
@@ -638,7 +651,7 @@ void listTouches(Tick& tick, bool replaying) {
         touch.a = pair.bodyA;
         touch.b = pair.bodyB;
         const auto meet = [&](const glm::vec3& point, const glm::vec3& normal) {
-            const float speed = closingSpeed(tick, pair, point, normal);
+            const float speed = closingSpeed(tick, pair.bodyA, pair.bodyB, point, normal);
             if (pair.touched && speed <= touch.speed) return;
             pair.touched = true;
             touch.point  = point;

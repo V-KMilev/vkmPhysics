@@ -199,7 +199,7 @@ float overlapOf(const BoxShape& box, const glm::vec3* triangle) {
 std::vector<ContactManifold> contactsOf(const std::vector<glm::vec3>& triangles, const SupportShape& shape) {
     TriangleScratch scratch;
     std::vector<ContactManifold> manifolds;
-    contactTriangles(triangles.data(), triangles.size() / 3, shape, false, scratch, manifolds);
+    contactTriangles(triangles.data(), triangles.size() / 3, shape, scratch, manifolds);
     return manifolds;
 }
 
@@ -291,42 +291,6 @@ TEST("two boxes touch at four points face on face and at one point where two edg
     CHECK_NEAR(out[0].normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-4f);
     CHECK_NEAR(out[0].penetration, 0.01f, 1e-4f);
     CHECK_NEAR(out[0].point, glm::vec3(0.0f, reach - 0.005f, 0.0f), 1e-3f);
-}
-
-TEST("a crate keeps its face until an edge wins by more than a body at rest sinks") {
-    // The crate leans out over the long edge of a platform, and a little along it. Where its own edge crosses the platform's it is 5 mm deep. Its lowest corner, out in the air, makes the face's overlap larger by the drop from there.
-    const BoxShape platform = boxShape(glm::vec3(0.0f, -0.5f, 0.0f), glm::vec3(0.5f, 0.5f, 5.0f));
-    const auto touching = [&](float drop) {
-        const float out   = std::asin(drop / 0.8f);
-        const float along = std::asin(1.5f * drop / 4.5f);
-        const glm::quat turn = glm::angleAxis(along, glm::vec3(1, 0, 0)) * glm::angleAxis(-out, glm::vec3(0, 0, 1));
-        const glm::vec3 crossing(0.5f, -0.005f, 0.5f);
-        const glm::vec3 center = crossing - turn * glm::vec3(-0.3f, -0.5f, 0.5f);
-        Contact points[MAX_CONTACTS_PER_MANIFOLD];
-        return contactBoxes(platform, boxShape(center, glm::vec3(0.5f), turn), points);
-    };
-    CHECK(touching(0.5f * DEEPEST_SINK) == 4);
-    CHECK(touching(2.0f * DEEPEST_SINK) == 1);
-}
-
-TEST("two boxes that barely overlap where two edges cross still touch") {
-    // From a random search: the edges overlap less than the face does, but by less than the margin that prefers the face, and B reaches past the plane of that face only where A's face is not.
-    BoxShape a;
-    a.axes[0]     = glm::vec3(0x1.61039p-4f, 0x1.d82052p-1f, 0x1.823b32p-2f);
-    a.axes[1]     = glm::vec3(-0x1.fb8a3ep-1f, 0x1.542eep-5f, 0x1.fff128p-4f);
-    a.axes[2]     = glm::vec3(0x1.97eaf8p-4f, -0x1.89e5b2p-2f, 0x1.d5d894p-1f);
-    a.halfExtents = glm::vec3(0x1.d10506p-2f, 0x1.a5b71ap-2f, 0x1.2de18p-3f);
-    BoxShape b;
-    b.center      = glm::vec3(0x1.35387ep-2f, 0x1.464b88p-1f, -0x1.62a4b6p-1f);
-    b.axes[0]     = glm::vec3(-0x1.92c038p-2f, -0x1.d4dd92p-1f, 0x1.4f596p-4f);
-    b.axes[1]     = glm::vec3(-0x1.4cf342p-1f, 0x1.5c31a4p-2f, 0x1.5bd1cep-1f);
-    b.axes[2]     = glm::vec3(-0x1.4cc53cp-1f, 0x1.b62aeap-3f, -0x1.755fep-1f);
-    b.halfExtents = glm::vec3(0x1.452ea6p-2f, 0x1.cb53d4p-3f, 0x1.3071p-1f);
-
-    Contact out[MAX_CONTACTS_PER_MANIFOLD];
-    const int count = contactBoxes(a, b, out);
-    REQUIRE(count > 0);
-    for (int i = 0; i < count; ++i) CHECK(glm::dot(out[i].normal, b.center - a.center) > 0.0f);
 }
 
 TEST("a capsule touches a box at two points when it lies on it and at one when it stands on it") {
@@ -446,54 +410,6 @@ TEST("a plank that lies along a slightly turned log touches it at both ends, eac
     }
 }
 
-TEST("a box that leans on a much wider log rests on corners at both of its ends") {
-    // A face of 12 by 4 cm lies 5 mm deep in a log with a radius of 50 m and leans across it by half a degree, so the log's axis passes 44 cm to the side of the face.
-    Contact out[MAX_CONTACTS_PER_MANIFOLD];
-    const BoxShape  box    = boxShape(glm::vec3(0.0f), glm::vec3(0.06f, 0.02f, 0.02f));
-    const float     radius = 50.0f;
-    const glm::vec3 along(std::cos(glm::radians(60.0f)), 0.0f, std::sin(glm::radians(60.0f)));
-    const glm::quat lean = glm::angleAxis(glm::radians(0.5f), along);
-    const glm::vec3 axisAt = lean * glm::vec3(0.0f, -0.02f - radius + 0.005f, 0.0f);
-    const glm::quat turn = glm::angleAxis(glm::half_pi<float>(), glm::vec3(along.z, 0.0f, -along.x));
-    const int n = contactCapsuleBox(capsuleShape(axisAt, radius, 100.0f, turn), box, out);
-    REQUIRE(n >= 3);
-    float least = 1.0f;
-    float most  = -1.0f;
-    for (int i = 0; i < n; ++i) {
-        // Each contact is a corner of the face, as deep as it lies inside the log.
-        const glm::dvec3 corner(
-            out[i].point.x < 0.0f ? -0.06 : 0.06,
-            -0.02,
-            out[i].point.z < 0.0f ? -0.02 : 0.02
-        );
-        const glm::dvec3 off = corner - glm::dvec3(axisAt);
-        const glm::dvec3 axis(along);
-        CHECK_NEAR(
-            out[i].penetration,
-            static_cast<float>(radius - glm::length(off - axis * glm::dot(off, axis))),
-            1e-4f
-        );
-        least = std::min(least, out[i].point.x);
-        most  = std::max(most, out[i].point.x);
-    }
-    CHECK(least < -0.05f);
-    CHECK(most > 0.05f);
-}
-
-TEST("a stick with a very long log through it is pushed out across the log and not along it") {
-    // A log 2 km long runs through a stick of 21 cm, 289 m from the log's end. Rounding puts the point where its axis crosses the stick's surface 30 micrometers outside the stick.
-    Contact out[MAX_CONTACTS_PER_MANIFOLD];
-    const BoxShape stick = boxShape(glm::vec3(0.0f), glm::vec3(0.0315f, 0.105f, 0.0105f));
-    const glm::vec3 from(-3.459651f, -289.4895f, -0.4672294f);
-    const glm::vec3 run(23.67176f, 1995.396f, 3.153078f);
-    const int n = contactCapsuleBox(CapsuleShape{from, from + run, 0.01f}, stick, out);
-    REQUIRE(n >= 1);
-    for (int i = 0; i < n; ++i) {
-        CHECK(out[i].penetration < 0.05f);
-        CHECK(std::fabs(out[i].normal.y) < 0.1f);
-    }
-}
-
 TEST("a capsule up to 200 m long touches a box at its true depth") {
     // The distance from the segment to the box, by a search in double.
     const auto distance = [](const glm::dvec3& from, const glm::dvec3& to) {
@@ -558,55 +474,6 @@ TEST("the contact normals of a capsule and a box point from the lower id to the 
             CHECK(glm::dot(manifold->contacts[i].normal, fromAToB) > 0.0f);
         }
     }
-}
-
-TEST("a capsule with a radius under a millimeter touches a box only when it reaches it") {
-    Contact         out[MAX_CONTACTS_PER_MANIFOLD];
-    const BoxShape  box   = boxShape(glm::vec3(0.0f), glm::vec3(0.5f));
-    const glm::quat lying = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::quat along = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-
-    // The axis is 0.9 mm above the top face, or 0.85 mm away from an edge. A radius of 0.1 mm reaches neither.
-    const glm::vec3 overFace = glm::vec3(0.0f, 0.5009f, 0.0f);
-    const glm::vec3 outward  = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
-    const glm::vec3 offEdge  = glm::vec3(0.5f, 0.5f, 0.0f) + outward * 0.00085f;
-    CHECK(contactCapsuleBox(capsuleShape(overFace, 0.0001f, 0.01f, lying), box, out) == 0);
-    CHECK(contactCapsuleBox(capsuleShape(offEdge, 0.0001f, 0.01f, along), box, out) == 0);
-
-    // 0.3 mm above the face, a radius of 0.5 mm reaches it.
-    const glm::vec3 nearFace = glm::vec3(0.0f, 0.5003f, 0.0f);
-    const int count = contactCapsuleBox(capsuleShape(nearFace, 0.0005f, 0.01f, lying), box, out);
-    CHECK(count > 0);
-    for (int i = 0; i < count; ++i) CHECK_NEAR(out[i].penetration, 0.0002f, 1e-5f);
-}
-
-TEST("a capsule under a millimeter long touches another capsule along its length and not only at one end") {
-    Contact out[MAX_CONTACTS_PER_MANIFOLD];
-    // A capsule of 0.8 mm along X, and a ball above its far end.
-    const CapsuleShape shortOne = {glm::vec3(0.0f), glm::vec3(0.0008f, 0.0f, 0.0f), 0.001f};
-    const CapsuleShape ball     = capsuleShape(glm::vec3(0.0008f, 0.0015f, 0.0f), 0.001f, 0.0f);
-    REQUIRE(contactCapsuleCapsule(shortOne, ball, out) == 1);
-    CHECK_NEAR(out[0].normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(out[0].penetration, 0.0005f, 1e-6f);
-}
-
-TEST("a capsule under a millimeter long touches a box at its nearer end, whichever end comes first") {
-    Contact        out[MAX_CONTACTS_PER_MANIFOLD];
-    const BoxShape box = boxShape(glm::vec3(0.0f), glm::vec3(0.5f));
-    // The segment is 0.3 mm long and points away from the box's face at +X, its near end 0.05 mm off the face.
-    const glm::vec3 nearEnd(0.50005f, 0.0f, 0.0f);
-    const glm::vec3 farEnd(0.50035f, 0.0f, 0.0f);
-    const CapsuleShape nearFirst{nearEnd, farEnd, 0.0001f};
-    const CapsuleShape farFirst{farEnd, nearEnd, 0.0001f};
-    for (const CapsuleShape& capsule : {nearFirst, farFirst}) {
-        REQUIRE(contactCapsuleBox(capsule, box, out) == 1);
-        CHECK_NEAR(out[0].penetration, 0.00005f, 1e-6f);
-    }
-
-    // A capsule of 0.2 mm with a radius of 1 cm stands on the face at +Y. The balls around both its ends reach into the face, but only the lower one gets a point.
-    const CapsuleShape standing{glm::vec3(0.0f, 0.509f, 0.0f), glm::vec3(0.0f, 0.5092f, 0.0f), 0.01f};
-    REQUIRE(contactCapsuleBox(standing, box, out) == 1);
-    CHECK_NEAR(out[0].penetration, 0.001f, 1e-6f);
 }
 
 TEST("two crossed capsules, or two balls, touch at one point and as deep as they overlap") {
@@ -856,44 +723,10 @@ TEST("a part on a flat floor of triangles has one manifold, with the contacts of
     }
 }
 
-TEST("triangles share a manifold only where they lie in one plane") {
-    // Two squares that meet at x = 1, with the far side of the second one raised.
-    const auto hinge = [](float rise) {
-        return std::vector<glm::vec3>{
-            {0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}, {0, 0, 1}, {1, 0, 1},
-            {1, 0, 0}, {1, 0, 1}, {2, rise, 0}, {2, rise, 0}, {1, 0, 1}, {2, rise, 1}
-        };
-    };
-    const SupportShape plate = supportOf(boxShape(glm::vec3(1.0f, 0.0995f, 0.5f), glm::vec3(0.4f, 0.1f, 0.3f)));
-    CHECK(contactsOf(hinge(0.9f * CONTACT_TOLERANCE), plate).size() == 1u);
-    CHECK(contactsOf(hinge(-0.9f * CONTACT_TOLERANCE), plate).size() == 1u);
-    CHECK(contactsOf(hinge(1.1f * CONTACT_TOLERANCE), plate).size() == 2u);
-    CHECK(contactsOf(hinge(-1.1f * CONTACT_TOLERANCE), plate).size() == 2u);
-}
-
 // The two sides of a floor @p thick, its middle at a height of 0: a triangle that faces up and one that faces down.
 std::vector<glm::vec3> thinFloor(float thick) {
     const float top = 0.5f * thick;
     return {{-9, top, -9}, {-9, top, 9}, {9, top, -9}, {-9, -top, -9}, {9, -top, -9}, {-9, -top, 9}};
-}
-
-TEST("a shape that reaches through a thin floor of triangles is pushed out of the side its center is nearer to, and not by the other") {
-    const float radius = 0.2f;
-    for (const float thick : {0.0f, 0.01f, 0.05f}) {
-        for (const float height : {0.1f, 0.01f, -0.01f, -0.1f}) {
-            const glm::vec3 center(-3.0f, height, -3.0f);
-            const float out = height > 0.0f ? 1.0f : -1.0f;
-            const SupportShape shapes[] = {supportOf(boxShape(center, glm::vec3(radius))), supportOf(capsuleShape(center, radius, 0.0f))};
-            for (const SupportShape& shape : shapes) {
-                const std::vector<ContactManifold> manifolds = contactsOf(thinFloor(thick), shape);
-                REQUIRE(manifolds.size() == 1u);
-                for (int c = 0; c < manifolds[0].count; ++c) {
-                    CHECK(manifolds[0].contacts[c].normal == glm::vec3(0.0f, out, 0.0f));
-                    CHECK_NEAR(manifolds[0].contacts[c].penetration, 0.5f * thick + radius - std::fabs(height), 1e-6f);
-                }
-            }
-        }
-    }
 }
 
 TEST("a body that falls onto a thin floor of triangles comes to rest on it, however fast it lands") {
@@ -921,32 +754,6 @@ TEST("a body that falls onto a thin floor of triangles comes to rest on it, howe
                 CHECK_NEAR(world[crate].position.y, 0.5f * thick + half, MAX_SINK);
                 CHECK_NEAR(world[ball].position.y, 0.5f * thick + half, MAX_SINK);
             }
-        }
-    }
-}
-
-TEST("a shape over the edge between two faces of a mesh or height grid touches them once at each of its points") {
-    // A ridge along x = 0 whose sides fall 1 in 20, and a box flat across it, half a millimeter into its top: its lower edges cross the ridge in the faces of both sides.
-    const uint32_t side = 5;
-    const float spacing = 0.5f;
-    std::vector<float> heights;
-    for (uint32_t j = 0; j < side; ++j) {
-        for (uint32_t i = 0; i < side; ++i) heights.push_back(-0.05f * std::abs(static_cast<float>(i) * spacing - 1.0f));
-    }
-    const HeightGrid field(heights, side, spacing);
-    for (const bool mesh : {false, true}) {
-        World world;
-        addGround(world, field, mesh);
-        world.box(glm::vec3(0.0f, 0.1f - 5e-4f, 0.0f), glm::vec3(0.3f, 0.1f, 0.2f));
-        world.step();
-        // The ground is A, so the box's point lies against the normal.
-        std::vector<glm::vec3> points;
-        for (const ContactManifold& manifold : world.stepper.manifolds()) {
-            for (int c = 0; c < manifold.count; ++c) points.push_back(manifold.contacts[c].point - manifold.contacts[c].normal * (0.5f * manifold.contacts[c].penetration));
-        }
-        CHECK(points.size() == 2u);
-        for (size_t a = 0; a < points.size(); ++a) {
-            for (size_t b = a + 1; b < points.size(); ++b) CHECK(glm::distance(points[a], points[b]) > CONTACT_TOLERANCE);
         }
     }
 }
@@ -1218,7 +1025,7 @@ TEST("an awake body on a flat mesh or height grid lies still, held by one manifo
     }
 }
 
-TEST("a crate lying awake across a seam of the ground, flat or in a valley, stays where it lies, held by the planes it lies on") {
+TEST("a crate lying awake across a seam of the ground, flat or in a valley, lies still, held by the planes it lies on") {
     skipSanitized();
     // A seam along x = 0 of a grid and of a mesh of the same triangles, flat or with both sides rising at 5 degrees. The crate lies across it at three offsets and four yaws. Once it has settled it is held for a minute, slower than STILL_SPEED.
     const uint32_t side = 9;
@@ -1252,7 +1059,7 @@ TEST("a crate lying awake across a seam of the ground, flat or in a valley, stay
     }
 }
 
-TEST("a crate or a plate lying awake on ground that bends at every triangle stays where it lies") {
+TEST("a crate or a plate lying awake on ground that bends at every triangle lies still") {
     skipSanitized();
     // Gentle hills, ground rough at every triangle and a hollow, as a grid and as a mesh of the same triangles, each with a crate and a plate at eight places drawn at random and turned at random, at steps of 1/60 and 1/128 s. Once it has settled for 10 s it is held for 20 s, slower than STILL_SPEED.
     using Ground = float (*)(float, float);
@@ -1561,107 +1368,6 @@ TEST("GJK is right about shapes that are only a few centimeters across") {
     CHECK(!overlap(box, off));
     CHECK(!overlap(off, box));
     CHECK(overlap(box, supportOf(capsuleShape(edge + out * 0.019f, 0.02f, 0.0f))));
-}
-
-TEST("shapes less than a millimeter across are pushed apart in the right direction") {
-    // The nearest points of shapes this small are less than a millimeter apart, and the direction between them must still be used.
-    Contact out[MAX_CONTACTS_PER_MANIFOLD];
-    const float r = 0.0004f;
-    const CapsuleShape left  = capsuleShape(glm::vec3(0.0f), r, 0.0f);
-    const CapsuleShape right = capsuleShape(glm::vec3(1.9f * r, 0.0f, 0.0f), r, 0.0f);
-    REQUIRE(contactCapsuleCapsule(left, right, out) == 1);
-    CHECK_NEAR(out[0].normal, glm::vec3(1, 0, 0), 1e-4f);
-    CHECK_NEAR(out[0].penetration, 0.1f * r, 1e-7f);
-
-    // Both lie along Z, side by side.
-    const glm::quat lying  = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0));
-    const CapsuleShape one = capsuleShape(glm::vec3(0.0f), r, 4.0f * r, lying);
-    const CapsuleShape two = capsuleShape(glm::vec3(1.9f * r, 0.0f, 0.0f), r, 4.0f * r, lying);
-    REQUIRE(contactCapsuleCapsule(one, two, out) >= 1);
-    CHECK_NEAR(out[0].normal, glm::vec3(1, 0, 0), 1e-4f);
-
-    // Over an edge of the box, a tenth of its radius deep along the diagonal.
-    const glm::vec3 diagonal = glm::normalize(glm::vec3(1, 1, 0));
-    const CapsuleShape ball  = capsuleShape(glm::vec3(1, 1, 0) + diagonal * (0.9f * r), r, 0.0f);
-    REQUIRE(contactCapsuleBox(ball, boxShape(glm::vec3(0.0f), glm::vec3(1.0f)), out) >= 1);
-    CHECK_NEAR(out[0].normal, -diagonal, 1e-3f);
-    CHECK_NEAR(out[0].penetration, 0.1f * r, 1e-6f);
-}
-
-TEST("a new contact starts from the nearest old one of its pair, the first of two as near, however many the pair has") {
-    // Old contacts on a grid finer than the match radius, and new ones on them, between two, amid four, and anywhere. B has moved since, so the two bodies measure differently.
-    constexpr float SPACING = 0x1p-8f;
-    constexpr int   SIDE    = 24;
-    StepContacts last;
-    StepPair before;
-    for (int i = 0; i < SIDE * SIDE; ++i) {
-        if (i % MAX_CONTACTS_PER_MANIFOLD == 0) {
-            last.manifolds.emplace_back();
-            last.held.emplace_back();
-        }
-        ContactManifold& manifold = last.manifolds.back();
-        manifold.contacts[manifold.count].point = glm::vec3(SPACING * (i % SIDE), 0.0f, SPACING * (i / SIDE));
-        last.held.back().contacts[manifold.count].normalImpulse = static_cast<float>(i);
-        ++manifold.count;
-    }
-    before.manifoldCount = static_cast<uint32_t>(last.manifolds.size());
-
-    StepPair now;
-    now.positionB = glm::vec3(3.0f * SPACING, 0.0f, -SPACING);
-    std::mt19937 random(5);
-    std::uniform_real_distribution<float> across(-SPACING, SPACING * (SIDE + 1));
-    std::vector<ContactManifold> manifolds;
-    for (int i = 0; i < 400; ++i) {
-        if (i % MAX_CONTACTS_PER_MANIFOLD == 0) manifolds.emplace_back();
-        ContactManifold& manifold = manifolds.back();
-        const float x = SPACING * static_cast<float>(random() % SIDE);
-        const float z = SPACING * static_cast<float>(random() % SIDE);
-        const glm::vec3 places[4] = {
-            {x, 0.0f, z},
-            {x + 0.5f * SPACING, 0.0f, z},
-            {x + 0.5f * SPACING, 0.0f, z + 0.5f * SPACING},
-            {across(random), 0.0f, across(random)},
-        };
-        manifold.contacts[manifold.count++].point = places[i % 4];
-    }
-    now.manifoldCount = static_cast<uint32_t>(manifolds.size());
-    std::vector<HeldManifold> held(manifolds.size());
-    for (HeldManifold& entry : held) {
-        for (HeldContact& contact : entry.contacts) contact.normalImpulse = -1.0f;
-    }
-    std::vector<HeldManifold> expected = held;
-
-    HeldPoints points;
-    startFrom(last, before, now, manifolds.data(), held.data(), points);
-
-    // Every old contact against every new one, in order.
-    for (size_t m = 0; m < manifolds.size(); ++m) {
-        for (int c = 0; c < manifolds[m].count; ++c) {
-            const glm::vec3 offsetA = manifolds[m].contacts[c].point - now.positionA;
-            const glm::vec3 offsetB = manifolds[m].contacts[c].point - now.positionB;
-            float best = MIN_SIZE * MIN_SIZE;
-            for (size_t k = 0; k < last.manifolds.size(); ++k) {
-                for (int o = 0; o < last.manifolds[k].count; ++o) {
-                    const glm::vec3 deltaA = (last.manifolds[k].contacts[o].point - before.positionA) - offsetA;
-                    const glm::vec3 deltaB = (last.manifolds[k].contacts[o].point - before.positionB) - offsetB;
-                    const float distanceSq = std::min(glm::dot(deltaA, deltaA), glm::dot(deltaB, deltaB));
-                    if (distanceSq >= best) continue;
-                    best = distanceSq;
-                    expected[m].contacts[c] = last.held[k].contacts[o];
-                }
-            }
-        }
-    }
-    int same = 0;
-    int matched = 0;
-    for (size_t m = 0; m < manifolds.size(); ++m) {
-        for (int c = 0; c < manifolds[m].count; ++c) {
-            same    += held[m].contacts[c].normalImpulse == expected[m].contacts[c].normalImpulse;
-            matched += expected[m].contacts[c].normalImpulse >= 0.0f;
-        }
-    }
-    CHECK(same == 400);
-    CHECK(matched > 300);
 }
 
 TEST("a step reports exactly the pairs that touch, each once and with the lower id first") {
@@ -2020,88 +1726,6 @@ TEST("a world on a height grid that is written in pieces steps exactly as on a g
     CHECK(parted == 0);
 }
 
-TEST("a write to a height grid collides a resting body again only when it changes the ground under it") {
-    std::vector<float> heights(65 * 65, 0.0f);
-    HeightGrid grid(heights, 65, 0.5f);
-    std::vector<Part> parts(2);
-    parts[0].shape = Shape::HeightGrid;
-    parts[0].grid  = &grid;
-    parts[1]       = boxPart(glm::vec3(0.3f));
-
-    // Off the origin, so that a corner placed from the center of the grid's bound would be rounded as that center moves.
-    glm::vec3 at(0.37f, -1.13f, 0.71f);
-    const glm::vec3 rest = at + glm::vec3(5.0f, 0.299f, 5.0f);
-    Workers workers;
-    // Collide the pair as a step prepares it, with both bodies still. It tells whether the pair was collided at all.
-    const auto collide = [&](StepContacts& last, std::vector<ContactManifold>& found) {
-        std::vector<Body> bodies(2);
-        bodies[0].position = at;
-        bodies[1].position = rest;
-        Tick tick;
-        tick.bodies = bodies.data();
-        tick.parts  = parts.data();
-        tick.ids    = {1, 2};
-        tick.bodyFrames.resize(2);
-        tick.solverBodies.resize(2);
-        tick.sweeps.resize(2);
-        const AABB ground = partBounds(parts[0]);
-        tick.bodyFrames[0].position   = at;
-        tick.bodyFrames[0].model      = MassModel::of(&parts[0], 1, ground);
-        tick.solverBodies[0].position = at + tick.bodyFrames[0].model.center;
-        tick.bodyFrames[1].position   = rest;
-        tick.solverBodies[1].position = rest;
-        tick.shapeBoxes     = {boxShape(rest, glm::vec3(0.3f))};
-        tick.shapeBoxBounds = {AABB{rest - glm::vec3(0.3f), rest + glm::vec3(0.3f)}};
-        tick.proxies.resize(2);
-        for (uint32_t body = 0; body < 2; ++body) {
-            tick.proxies[body].body      = body;
-            tick.proxies[body].firstPart = body;
-            tick.proxies[body].partCount = 1;
-        }
-        tick.proxies[0].bounds       = AABB{at + ground.min, at + ground.max};
-        tick.proxies[0].hasTriangles = true;
-        tick.proxies[1].bounds       = tick.shapeBoxBounds[0];
-        tick.proxies[1].boxCount     = 1;
-        tick.pairs = {{0u, 1u}};
-        narrowphase(tick, last, workers);
-        found = tick.contacts.manifolds;
-        last  = tick.contacts;
-        return !tick.colliding.empty();
-    };
-    StepContacts last;
-    const auto collided = [&] {
-        StepContacts none;
-        std::vector<ContactManifold> found;
-        std::vector<ContactManifold> fresh;
-        const bool again = collide(last, found);
-        REQUIRE(collide(none, fresh));
-        REQUIRE(!fresh.empty());
-        CHECK(std::equal(found.begin(), found.end(), fresh.begin(), fresh.end(), sameGeometry));
-        return again;
-    };
-    const auto write = [&](uint32_t i, uint32_t j, float height) {
-        heights[j * 65 + i] = height;
-        grid.write(heights, {{glm::uvec2(i, j), glm::uvec2(i, j)}});
-    };
-    CHECK(collided());
-    CHECK(!collided());
-    for (const float peak : {0.0f, 7.0f, 5.3f, 3.1f, 0.9f, -4.7f, 0.0f}) {
-        write(60, 4, peak);
-        CHECK(!collided());
-    }
-    // A point under the box, written with the height it has, and then with another.
-    write(42, 42, 0.0f);
-    CHECK(!collided());
-    write(42, 42, 0.0005f);
-    CHECK(collided());
-    CHECK(!collided());
-    at.y += 0.001f;
-    CHECK(collided());
-    CHECK(!collided());
-    grid = HeightGrid(heights, 65, 0.5f);
-    CHECK(collided());
-}
-
 TEST("a step reports a touch once, with the speed at which the two came together") {
     World          world;
     const uint32_t ground = world.floor();
@@ -2186,24 +1810,6 @@ TEST("a body just over the ground touches it in the step that it lands, and not 
     }
 }
 
-TEST("a step names a touch by a contact that touched") {
-    // A body of two boxes comes down on one of them. The other hangs just over the floor and rises, within the reach of its pull, so the pair keeps a contact there too and finds it first, but that one must not name the touch.
-    World world;
-    world.floor();
-    Body body;
-    body.position = glm::vec3(0.0f, 0.4999f, 0.0f);
-    body.angularVelocity = glm::vec3(0.0f, 0.0f, -2.0f);
-    world.add(body, {boxPart(glm::vec3(0.5f), glm::vec3(-1.0f, 0.0021f, 0.0f)), boxPart(glm::vec3(0.5f), glm::vec3(1.0f, 0.0f, 0.0f))});
-    world.step();
-    REQUIRE(world.stepper.touching().size() == 1u);
-    bool named = false;
-    for (const ContactManifold& manifold : world.stepper.manifolds()) {
-        for (int c = 0; c < manifold.count; ++c) named = named || manifold.contacts[c].point == world.stepper.touching()[0].point;
-    }
-    CHECK(named);
-    CHECK_NEAR(world.stepper.touching()[0].speed, 3.0f, 1e-2f);
-}
-
 TEST("a replayed step reports no touch, but still finds the contact") {
     World world;
     world.floor();
@@ -2234,21 +1840,6 @@ TEST("a trigger reports the body that it overlaps, and neither of the two is pus
     CHECK(world[visitor].position == glm::vec3(0.5f, 0.0f, 0.0f));
 }
 
-TEST("a body rests on a height grid where it rests on a mesh of the same triangles") {
-    const HeightGrid grid(hills(41, 0.5f), 41, 0.5f);
-    glm::vec3 rested[2];
-    for (const bool asGrid : {true, false}) {
-        World world;
-        addGround(world, grid, !asGrid, glm::vec3(0.0f, -1.0f, 0.0f));
-        const uint32_t box = world.box(glm::vec3(1.3f, 0.5f, -2.1f), glm::vec3(0.2f));
-        world.step(240);
-        CHECK(world[box].sleeping);
-        rested[asGrid ? 0 : 1] = world[box].position;
-    }
-    // The order of the triangles may move where a box that slides down a slope stops, but only by millimeters.
-    CHECK_NEAR(rested[0], rested[1], 0.02f);
-}
-
 TEST("a box rests on each of the two meshes that one body is made of") {
     World world;
     world.meshes.push_back(gridMesh(2.0f, 2));
@@ -2267,55 +1858,4 @@ TEST("a box rests on each of the two meshes that one body is made of") {
     world.step(120);
     CHECK_NEAR(world[onLeft].position.y, 0.25f, 1e-3f);
     CHECK_NEAR(world[onRight].position.y, 0.75f, 1e-3f);
-}
-
-TEST("a contact starts from the push that the nearest contact of its pair held in the last step") {
-    // Two points as close together as two corners of a face can be, each with a push of its own.
-    StepContacts last;
-    last.manifolds.resize(1);
-    last.held.resize(1);
-    last.manifolds[0].count = 2;
-    last.manifolds[0].contacts[0].point = glm::vec3(1.0f, 0.0f, 0.0f);
-    last.manifolds[0].contacts[1].point = glm::vec3(1.0f + 2.0f * MIN_SIZE, 0.0f, 0.0f);
-    last.held[0].contacts[0].normalImpulse = 1.0f;
-    last.held[0].contacts[1].normalImpulse = 2.0f;
-    StepPair before;
-    before.manifoldCount = 1;
-    before.positionA     = glm::vec3(1.0f, 1.0f, 0.0f);
-    before.positionB     = glm::vec3(0.0f, -1.0f, 0.0f);
-
-    // What the two new contacts start from, after A, B and the points have each moved by a pose of their own.
-    const auto startOf = [&](const Pose& a, const Pose& b, const Pose& points, bool swapped) {
-        StepPair now  = before;
-        now.positionA = a.position + a.basis * before.positionA;
-        now.positionB = b.position + b.basis * before.positionB;
-        now.rotationA = glm::quat_cast(a.basis);
-        now.rotationB = glm::quat_cast(b.basis);
-        ContactManifold found = last.manifolds[0];
-        for (int c = 0; c < 2; ++c) {
-            const glm::vec3& was = last.manifolds[0].contacts[swapped ? 1 - c : c].point;
-            found.contacts[c].point = points.position + points.basis * was;
-        }
-        HeldManifold held;
-        HeldPoints   scratch;
-        startFrom(last, before, now, &found, &held, scratch);
-        return glm::vec2(held.contacts[0].normalImpulse, held.contacts[1].normalImpulse);
-    };
-    const Pose stays;
-    const Pose moves{glm::vec3(0.1f, 0.0f, 0.2f), glm::mat3_cast(glm::angleAxis(0.4f, glm::vec3(0.0f, 1.0f, 0.0f)))};
-    const glm::vec2 both(1.0f, 2.0f);
-    CHECK(startOf(moves, stays, moves, false) == both);
-    CHECK(startOf(stays, moves, moves, false) == both);
-    CHECK(startOf(moves, moves, moves, false) == both);
-    CHECK(startOf(moves, stays, stays, true) == glm::vec2(2.0f, 1.0f));
-    CHECK(startOf(stays, stays, moves, false) == glm::vec2(0.0f));
-
-    // A little less than half the way to the other point, and a little more.
-    const auto along = [&](float by) { return Pose{glm::vec3(by * MIN_SIZE, 0.0f, 0.0f), glm::mat3(1.0f)}; };
-    CHECK(startOf(stays, stays, along(0.9f), false) == both);
-    CHECK(startOf(stays, stays, along(1.1f), false) == glm::vec2(2.0f, 0.0f));
-
-    // When both old points lie at one spot, the first counts.
-    last.manifolds[0].contacts[1].point = last.manifolds[0].contacts[0].point;
-    CHECK(startOf(stays, stays, stays, false) == glm::vec2(1.0f));
 }

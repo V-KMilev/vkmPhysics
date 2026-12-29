@@ -91,11 +91,11 @@ A `Body` is one solid thing: a pose, velocities, a mass and a surface. Its shape
 
 Two numbers describe a surface. **Restitution** is how much a body bounces, from 0 for not at all to 1 for a full bounce. **Friction** is how strongly it resists sliding. `surfaceVelocity` makes a surface run along itself, as a belt's does, and `acceleration` pulls one body besides gravity, as a thruster or a magnet does.
 
-A **trigger** is a body that only senses what overlaps it as a step begins. One made of triangles is hollow: it senses what touches its surface, not what is wholly inside. A body's layers decide which others it collides with (`layersCollide`).
+A **trigger** is a body that only senses: what overlaps it as a step begins, and a fast body that crosses it within the step. One made of triangles is hollow: it senses what touches its surface, not what is wholly inside. A body's layers decide which others it collides with (`layersCollide`).
 
 **Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, when gravity changes, or when the game gives it a velocity.
 
-**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. It can pass a `Dynamic` body or a trigger unseen once it moves further in a step than the two are thick. For a bullet, [cast](#casts) along its way.
+**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. A trigger senses it as well. It can pass a `Dynamic` body unseen once it moves further in a step than the two are thick. For a bullet, [cast](#casts) along its way.
 
 More: [sleeping](docs/how-it-works.md#sleeping), [fast bodies](docs/how-it-works.md#fast-bodies).
 
@@ -118,7 +118,7 @@ After a step, `manifolds()` says where bodies touched. A **manifold** is where o
 - its **normal**, the direction straight out of the surface, from body A to body B,
 - its **impulse**, which is how hard the step pushed there: a force times the time it acts.
 
-`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here, with the first point the step finds.
+`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here, with the first point the step finds, or the one where a fast body came in.
 
 More: [the narrowphase](docs/how-it-works.md#the-narrowphase).
 

@@ -81,6 +81,17 @@ enum class Meeting {
 Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float margin = 0.0f);
 
 /**
+ * @brief Whether a convex shape touches a triangle, from either side, as a trigger asks it.
+ *
+ * Which triangles push a shape is another question (contactTriangles).
+ *
+ * @param corners  Three, in world space.
+ * @param shape    World space.
+ * @param[out] out The triangle's point nearest to the middle of the shape, and the way from there to it. Written only on true.
+ */
+bool senseTriangle(const glm::vec3* corners, const SupportShape& shape, Contact& out);
+
+/**
  * @brief Find the contacts between a convex shape and the triangles of a mesh near it (docs/how-it-works.md, "Ground made of triangles").
  *
  * The triangles that lie in one plane give one manifold. Of the two sides of a wall that the shape reaches through, only the one that its center is in front of or nearer to pushes it. A triangle that the shape touches only past its edge gives one of its own, where the two overlap least, if that way leads out of the mesh. A point of the shape gets a contact from one plane only, unless it lies deeper below the next by more than DEEPEST_SINK. Normals point from the triangles to the shape.
@@ -88,7 +99,6 @@ Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float mar
  * @param corners   Three for each triangle, in world space, counter-clockwise seen from the front. Triangles share a corner where they hold it to the bit; an edge whose corners differ in a bit is a free edge.
  * @param count     How many triangles.
  * @param shape     World space.
- * @param firstOnly Look no further than the first triangle the shape touches, which is all that a trigger asks.
  * @param scratch   What it held before does not matter.
  * @param[in,out] manifolds Those with a contact are added at the end.
  * @param margin    How far apart a point of the shape may lie from the triangles and still be found, meters. Such a point has a penetration below zero.
@@ -97,7 +107,6 @@ void contactTriangles(
     const glm::vec3* corners,
     size_t count,
     const SupportShape& shape,
-    bool firstOnly,
     TriangleScratch& scratch,
     std::vector<ContactManifold>& manifolds,
     float margin = 0.0f

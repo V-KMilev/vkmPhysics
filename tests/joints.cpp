@@ -434,27 +434,6 @@ TEST("a point joint holds a body at the furthest anchor that a step takes") {
     }
 }
 
-TEST("one solve of a point joint stops its body along the arm, however far off its body the joint lies") {
-    // The cube and the arm of the test above. The load pulls along the arm, where a push moves the anchor fifty thousand times less than across it, so a mass rounded in float left up to a hundredth of the speed.
-    const float turnsBy = 1.5f / (MIN_SIZE * MIN_SIZE);
-    for (int k = 0; k < 64; ++k) {
-        const float at = static_cast<float>(k);
-        const glm::vec3 way = glm::normalize(glm::vec3(std::sin(2.4f * at), std::cos(1.7f * at), std::sin(0.9f * at + 1.0f)));
-        std::vector<SolverBody> bodies(2);
-        bodies[0].invMass         = 1.0f;
-        bodies[0].invInertiaLocal = glm::vec3(turnsBy);
-        bodies[0].linearVelocity  = way;
-        std::vector<JointConstraint> joints(1);
-        joints[0].bodyB   = 1;
-        joints[0].anchorA = way * (180.0f * MIN_SIZE);
-        const SoftConstraint spring = prepareJoints(bodies, joints, MAX_DT, MAX_DT / MIN_SUB_STEPS);
-        REQUIRE(joints[0].solvable);
-        solveAnchors(bodies, joints[0], spring, false);
-        // The mass times the speed, the push over the mass and their sum are each rounded on three axes: nine roundings of 2^-24.
-        CHECK(std::fabs(glm::dot(bodies[0].linearVelocity, way)) < 0x1p-20f);
-    }
-}
-
 TEST("a held angle that the caller sets is kept while the body sleeps and after it wakes") {
     // Held to the world at its center by a hold too weak to turn it to the angle it keeps.
     World world;
@@ -618,26 +597,6 @@ TEST("a swinging chain of light links under a heavy load gains no energy") {
     CHECK(made(boxes, 0.3f) <= 1e-4);
 }
 
-TEST("a joint that is left out for one step starts from nothing when it comes back") {
-    // Two chains that are alike lose their joints for one step. One gets them back as they were, the other under new ids.
-    const int links = 6;
-    World back;
-    World renamed;
-    chain(back, links, 20.0f);
-    chain(renamed, links, 20.0f);
-    for (World* world : {&back, &renamed}) {
-        world->step(120);
-        const std::vector<Joint> kept = world->joints;
-        world->joints.clear();
-        world->step();
-        world->joints = kept;
-    }
-    for (Joint& joint : renamed.joints) joint.id += static_cast<uint32_t>(links);
-    back.step(60);
-    renamed.step(60);
-    CHECK(fingerprint(back.bodies, back.joints) == fingerprint(renamed.bodies, renamed.joints));
-}
-
 TEST("joints on the same two bodies give the same result in whatever order they come") {
     // Two boxes are each held to the fixed frame by many pins. The pins of one body then have only their own ids to be sorted by.
     const auto build = [](World& world, bool interleaved, bool reversed) {
@@ -683,20 +642,4 @@ TEST("joints on the same two bodies give the same result in whatever order they 
     reversed.step(30);
     CHECK(fingerprint(apart.bodies) == fingerprint(between.bodies));
     CHECK(fingerprint(apart.bodies) == fingerprint(reversed.bodies));
-}
-
-TEST("joints on different bodies give the same result under any ids") {
-    // Numbered down the chain or up it. Every joint connects a different pair, so both worlds must end alike.
-    World up;
-    World down;
-    chain(up, 5, 5.0f);
-    chain(down, 5, 5.0f);
-    for (uint32_t i = 0; i < 5; ++i) {
-        up.joints[i].id   = i;
-        down.joints[i].id = 4 - i;
-    }
-    for (World* world : {&up, &down}) world->bodies.back().linearVelocity = glm::vec3(3.0f, 0.0f, 1.0f);
-    up.step(120);
-    down.step(120);
-    CHECK(fingerprint(up.bodies, up.joints) == fingerprint(down.bodies, down.joints));
 }

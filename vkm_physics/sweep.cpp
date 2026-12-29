@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -20,8 +21,6 @@ namespace Vkm::Physics {
 namespace {
 
 // In the functions below, a direction has unit length, and a t is a distance along it from the origin.
-
-thread_local std::vector<uint32_t> t_scratchTriangles;
 
 bool rayBox(
     const glm::vec3& origin,
@@ -335,6 +334,8 @@ bool sweepTriangle(
     return found;
 }
 
+constexpr size_t RAY_TRIANGLES = 32;  ///< How many triangles a cast makes room for before it looks. A ray seldom passes near more, and a list that grows costs time
+
 bool nearestTriangle(
     const Part& part,
     const glm::vec3& center,
@@ -351,12 +352,13 @@ bool nearestTriangle(
     const glm::vec3 localOrigin = toLocal * (origin - center);
     const glm::vec3 localDir    = toLocal * dir;
 
-    t_scratchTriangles.clear();
-    trianglesAlong(part, localOrigin, localDir, limit, radius + CONTACT_TOLERANCE, t_scratchTriangles);
+    std::vector<uint32_t> triangles;
+    triangles.reserve(RAY_TRIANGLES);
+    trianglesAlong(part, localOrigin, localDir, limit, radius + CONTACT_TOLERANCE, triangles);
 
     bool found    = false;
     float nearest = limit;
-    for (uint32_t triangle : t_scratchTriangles) {
+    for (uint32_t triangle : triangles) {
         glm::vec3 face[3];
         corners(part, triangle, face);
         for (glm::vec3& corner : face) corner = center + basis * corner;

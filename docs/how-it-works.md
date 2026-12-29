@@ -32,7 +32,7 @@ A step does this, in order:
 5. **It wakes every sleeping island that something disturbs** ([sleeping](#sleeping)).
 6. **It solves** each island's contacts and joints together in sub-steps, and moves the poses in each of them. The islands run on the caller's `Workers` ([islands on threads](#islands-on-threads)).
 7. **It holds fast bodies** at the surfaces they would have passed through.
-8. **It marks the contacts that touched** ([what touches](#what-touches)).
+8. **It marks the contacts that touched** ([what touches](#what-touches)), and names the triggers that a fast body crossed ([what a fast body crosses](#what-a-fast-body-crosses)).
 9. **It writes the result back** and puts islands that have rested long enough to sleep.
 
 A step writes an in-and-out field of a body only when it has a new value for it, and it always writes the out fields:
@@ -95,7 +95,7 @@ One case falls through: a body that is placed with its center behind the face, a
 ### What never collides
 
 - Two parts made of triangles never collide. They are level geometry, and no `Dynamic` body may have one.
-- A trigger does not sense a `Static` body, or it would report the floor under it in every step. It senses what overlaps it as a step begins, so a body that crosses it within one step passes unseen. One made of triangles is hollow: it senses what touches its surface, not what lies wholly inside.
+- A trigger does not sense a `Static` body, or it would report the floor under it in every step. It senses what overlaps it as a step begins, and a fast body that crosses it within the step ([what a fast body crosses](#what-a-fast-body-crosses)). One made of triangles is hollow: it senses what touches its surface, not what lies wholly inside.
 - Two bodies that are static or kinematic make no pair, unless one is a trigger. `touching()` never names such a pair.
 
 Two separate boxes side by side have a real edge between them, on which a fast body can bump. The triangles of one mesh have no such edge, because they push only out of their faces. A floor is therefore best made as one mesh or one height grid.
@@ -112,7 +112,7 @@ A point that bounces came in faster than `RESTITUTION_THRESHOLD`, a speed that c
 
 ### What touches
 
-A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other.
+A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other, and one that crossed within the step by the point where the two first met.
 
 ## The solver
 
@@ -162,7 +162,7 @@ A stack of crates needs three things, and starts to lean when one is missing:
 
 The two friction axes are solved together where the contact holds. Where it slides, one push acts against the direction of the slip. Two separate pushes would both turn a thin rod about its length, and turn it too far.
 
-**Friction holds a velocity, not a place.** It stops what slips in a step, but nothing pulls back what has slipped, so on uneven ground a body kept awake, with `canSleep` false, can creep. One that may sleep falls asleep and stays where it lies.
+**Friction holds a velocity, not a place.** It stops what slips in a step, but nothing pulls back what has slipped, so on uneven ground a body kept awake, with `canSleep` false, can creep, by less than a millimeter in a second. One that may sleep falls asleep and stays where it lies.
 
 **A surface can run.** `Body::surfaceVelocity` says how fast a body's surface runs along itself, as a belt's does. Friction then holds the two surfaces still on each other, not the two bodies: a belt carries what lies on it up to its own speed, as fast as their friction allows, and a walker whose surface runs back as fast as it walks pushes nothing along with its feet. Each contact takes the part of the vector across its normal, so every face of a body runs the same way. A belt's bottom carries what lies under it the same way as its top, because one vector cannot run round a loop. The push along the normal and the bounce do not change. A contact between two surfaces that run unlike wakes the bodies it joins and keeps them awake, so a box that a stop holds on a running belt does not sleep. A body's own surface does not count when it is asked whether that body rests.
 
@@ -215,7 +215,7 @@ The limit exists because a contact is found once a step. A corner that has just 
 
 Contacts are found where the bodies are when the step begins. A small body that is fast enough to cross a thin floor in one step would be past it without ever touching it. After the solve, the step therefore follows the fast bodies along their move and stops those that would pass through a surface. This is the **fast-body hold**.
 
-It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one, nor does it let a trigger sense what crossed it.
+It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one.
 
 ### The skeleton and the core
 
@@ -252,6 +252,18 @@ A touch counts only when the move would take the skeleton through the surface, o
 **A landing corner can lie deep, but the center never passes the surface.** The hold stops the skeleton, and the corner of a box lies up to 1.73 times its smallest half-size beyond it, for the contacts of the next steps to lift out. The spin a step begins with does not carry a corner in, the fall does: a margin for the spin finds nothing more, and only points kept by each point's own speed could find the fall in time, which [gaps](#gaps) leave out.
 
 One case is open. When a kinematic body turns far in a step, as a fast paddle does, the step finds everything that its arc sweeps over. But it carries what the paddle meets along the straight line between the start and the end of that arc, so a body slightly beyond the paddle's reach can be met too.
+
+### What a fast body crosses
+
+After the hold, the step follows each fast body once more, to where the hold left it, and looks for the triggers on its way. A trigger that is fast itself is followed too, past every body that is not `Static`. What is found only adds a pair to `touching()`: it pushes nothing, wakes nothing and changes nothing in the steps that come.
+
+**A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a trigger is sensed as far out as the narrowphase would sense it. One made of triangles is met from either side, by what goes through its surface.
+
+What stays open:
+
+- **A body that its caller moves**, a `Kinematic` one or one that another program simulates, is not followed, so it can still cross a trigger unseen. A trigger that its caller moves senses the fast bodies that cross it, but it can pass a slow one unseen.
+- **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of a trigger unseen, but never cross one that stands still.
+- **A trigger that spins** is taken as standing still, as a barrier is, and what crosses it is followed along a straight line and not along the arc. A body that brushes its edge can therefore be missed, or named though it passed just beside.
 
 ## Sleeping
 
