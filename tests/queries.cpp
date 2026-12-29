@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <random>
@@ -54,8 +55,9 @@ Met cast(
     if (mesh) placed.mesh = mesh;
     const glm::mat3 basis = glm::mat3_cast(rotation);
     const Pose      body{center - basis * part.center, basis};
-    Hit             hit;
-    Met             met;
+    // A normal that no cast here may leave as it was.
+    Hit hit{-1.0f, glm::vec3(0.6f, 0.8f, 0.0f)};
+    Met met;
     met.met = sweepPart(placed, body, Cast{origin, glm::normalize(dir), radius, limit}, hit);
     if (met.met) {
         met.t      = hit.t;
@@ -81,7 +83,7 @@ bool segmentMeets(const glm::vec3& origin, const glm::vec3& dir, float length, c
 
 } // namespace
 
-TEST("a ray or a swept sphere hits a box at the right distance and with the normal of the face it meets") {
+TEST("a ray or a swept sphere hits a box where it first reaches it, with the normal there") {
     const Part box     = boxPart(glm::vec3(1.0f, 0.5f, 2.0f));
     const glm::vec3 at = glm::vec3(10.0f, 0.0f, 0.0f);
 
@@ -160,46 +162,27 @@ TEST("a ray or a swept sphere hits a box at the right distance and with the norm
     CHECK(!cast(box, nullptr, at, NONE, glm::vec3(0.0f), glm::vec3(1, 0, 0), 0.25f, 8.7f).met);
     CHECK(!cast(box, nullptr, at, NONE, glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(1, 0, 0), 0.0f).met);
     CHECK(!cast(box, nullptr, at, NONE, glm::vec3(0.0f), glm::vec3(-1, 0, 0), 0.0f).met);
-}
 
-TEST("a cast with a limit of zero hits only what it already touches where it starts") {
-    const glm::vec3 at(10.0f, 0.0f, 0.0f);
-    const glm::vec3 east(1, 0, 0);
-    const Part box = boxPart(glm::vec3(1.0f));
+    // With a limit of zero it hits only what it already touches.
     CHECK(cast(box, nullptr, at, NONE, glm::vec3(10.5f, 0.0f, 0.0f), east, 0.0f, 0.0f).t == 0.0f);
     CHECK(cast(box, nullptr, at, NONE, glm::vec3(8.9f, 0.0f, 0.0f), east, 0.25f, 0.0f).t == 0.0f);
     CHECK(!cast(box, nullptr, at, NONE, glm::vec3(8.7f, 0.0f, 0.0f), east, 0.25f, 0.0f).met);
 
-    const Part capsule = capsulePart(0.5f, 1.0f);
-    CHECK(cast(capsule, nullptr, at, NONE, glm::vec3(9.4f, 1.2f, 0.0f), east, 0.2f, 0.0f).t == 0.0f);
-    CHECK(!cast(capsule, nullptr, at, NONE, glm::vec3(9.2f, 0.0f, 0.0f), east, 0.2f, 0.0f).met);
-
-    const TriangleMesh mesh = gridMesh(10.0f, 5);
-    Part triangles;
-    triangles.shape = Shape::Triangles;
-    const glm::vec3 down(0, -1, 0);
-    CHECK(cast(triangles, &mesh, at, NONE, glm::vec3(10.3f, 0.1f, 0.2f), down, 0.25f, 0.0f).t == 0.0f);
-    CHECK(!cast(triangles, &mesh, at, NONE, glm::vec3(10.3f, 0.3f, 0.2f), down, 0.25f, 0.0f).met);
-}
-
-TEST("a swept sphere that passes the corner of a box hits whichever edge it reaches") {
-    const Part box = boxPart(glm::vec3(0.5f));
-    // A rotation for each edge that turns a capsule from the Y axis onto it.
+    // Down along each edge from past the corner, closing in on it slowly, so that the sphere misses the corner and meets the side of the edge. A ray at a capsule along that edge says where. Each rotation turns a capsule from the Y axis onto one edge.
     const glm::quat onto[3] = {
         glm::angleAxis(glm::radians(-90.0f), glm::vec3(0, 0, 1)),
         NONE,
-        glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0)),
+        glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0))
     };
     for (int k = 0; k < 3; ++k) {
-        // Down along the edge from past the corner, closing in on it slowly, so that it misses the corner and meets the side of the edge.
-        glm::vec3 origin(0.595f);
-        origin[k] = 0.8f;
+        glm::vec3 origin = box.halfExtents + 0.095f;
         glm::vec3 dir(-0.05f);
-        dir[k] = -1.0f;
-        glm::vec3 middle(0.5f);
+        glm::vec3 middle = box.halfExtents;
+        origin[k] += 0.205f;
+        dir[k]    = -1.0f;
         middle[k] = 0.0f;
-        const Met atEdge = cast(capsulePart(0.1f, 0.5f), nullptr, middle, onto[k], origin, dir, 0.0f);
-        const Met atBox  = cast(box, nullptr, glm::vec3(0.0f), NONE, origin, dir, 0.1f);
+        const Met atEdge = cast(capsulePart(0.1f, box.halfExtents[k]), nullptr, at + middle, onto[k], at + origin, dir, 0.0f);
+        const Met atBox  = cast(box, nullptr, at, NONE, at + origin, dir, 0.1f);
         REQUIRE(atEdge.met);
         CHECK(atBox.met);
         CHECK_NEAR(atBox.t, atEdge.t, 1e-5f);
@@ -233,57 +216,45 @@ TEST("a ray or a swept sphere hits a capsule or a ball at its surface, unless th
     CHECK(!cast(ball, nullptr, glm::vec3(0.0f), NONE, glm::vec3(-5.0f, 0.0f, 0.0f), east, 0.0f, 3.9f).met);
     CHECK(!cast(ball, nullptr, glm::vec3(0.0f), NONE, glm::vec3(-5.0f, 1.01f, 0.0f), east, 0.0f).met);
     CHECK(!cast(capsule, nullptr, at, NONE, glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0, 0, 1), 0.0f, 9.4f).met);
-}
+    // With a limit of zero it hits only what it already touches.
+    CHECK(cast(capsule, nullptr, at, NONE, at + glm::vec3(-0.6f, 1.2f, 0.0f), east, 0.2f, 0.0f).t == 0.0f);
+    CHECK(!cast(capsule, nullptr, at, NONE, at + glm::vec3(-0.8f, 0.0f, 0.0f), east, 0.2f, 0.0f).met);
 
-TEST("a cast from the axis of a capsule or the center of a ball hits at once with a zero normal") {
-    const glm::mat3 basis(1.0f);
-    const Part capsule = capsulePart(0.5f, 1.0f);
-    const Part ball    = capsulePart(1.0f, 0.0f);
-    const std::pair<Part, glm::vec3> starts[] = {
-        {capsule, glm::vec3(0.0f, 0.2f, 0.0f)},
-        {capsule, glm::vec3(0.0f, 1.0f, 0.0f)},
-        {ball, glm::vec3(0.0f)},
-    };
-    for (const auto& [part, origin] : starts) {
-        for (const float radius : {0.0f, 0.25f}) {
-            Hit hit{-1.0f, glm::vec3(0.0f, 1.0f, 0.0f)};  // What the caller's hit held before the cast
-            const glm::vec3 east(1.0f, 0.0f, 0.0f);
-            CHECK(sweepPart(part, Pose{glm::vec3(0.0f), basis}, Cast{origin, east, radius, 10.0f}, hit));
+    // From the axis of the capsule or the center of the ball, no way out is the nearest, so the normal is zero.
+    for (const float radius : {0.0f, 0.25f}) {
+        const Met inside[] = {
+            cast(capsule, nullptr, at, NONE, at + glm::vec3(0.0f, 0.2f, 0.0f), east, radius),
+            cast(capsule, nullptr, at, NONE, at + glm::vec3(0.0f, 1.0f, 0.0f), east, radius),
+            cast(ball, nullptr, at, NONE, at, east, radius)
+        };
+        for (const Met& hit : inside) {
             CHECK(hit.t == 0.0f);
             CHECK(hit.normal == glm::vec3(0.0f));
         }
     }
-}
 
-TEST("a cast that starts on the surface of a ball or a capsule and points inward hits at once") {
+    // The casts start from points on the surface, as a caller starts from the hit of its last cast. However such a point was rounded, a cast that points inward hits at once.
     std::mt19937 random(5);
     std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
     const auto draw = [&] { return glm::vec3(unit(random), unit(random), unit(random)); };
-    // A ball, the wall of a capsule and its round end, each hit by a ray and by a sphere of a tenth of their radius.
     for (const float halfHeight : {0.0f, 2.0f}) {
-        for (const bool cap : {false, true}) {
+        for (const bool wall : {false, true}) {
             for (const float swept : {0.0f, 0.05f}) {
-                const Part part = capsulePart(0.5f, halfHeight);
                 int missed = 0;
                 for (int i = 0; i < 2000; ++i) {
                     const Pose pose{draw(), glm::mat3(1.0f)};
-                    glm::vec3 out = glm::normalize(draw());
-                    glm::vec3 center = pose.position;
-                    if (halfHeight > 0.0f && cap) {
-                        out.y  = std::fabs(out.y) + 0.2f;
-                        out    = glm::normalize(out);
-                        center += glm::vec3(0.0f, halfHeight, 0.0f);
-                    } else if (halfHeight > 0.0f) {
-                        out.y  = 0.0f;
-                        out    = glm::normalize(out);
-                        center += glm::vec3(0.0f, 0.9f * halfHeight * unit(random), 0.0f);
-                    }
-                    const glm::vec3 in = glm::normalize(-out + 0.6f * draw());
+                    glm::vec3 out = draw();
+                    if (wall) out.y = 0.0f;
+                    out = glm::normalize(out);
+                    const float share = wall ? 0.9f * unit(random) : std::copysign(1.0f, out.y);
+                    const glm::vec3 center = pose.position + glm::vec3(0.0f, share * halfHeight, 0.0f);
+                    const glm::vec3 in     = glm::normalize(-out + 0.6f * draw());
                     if (glm::dot(in, -out) < 0.2f) continue;
                     Hit hit;
                     const Cast from{center + out * (0.5f + swept), in, swept, 10.0f};
-                    if (!sweepPart(part, pose, from, hit) || hit.t > 1e-5f) ++missed;
+                    if (!sweepPart(capsulePart(0.5f, halfHeight), pose, from, hit) || hit.t > 1e-5f) ++missed;
                 }
+                std::printf("  a half-height of %g, from the %s, swept by %g\n", static_cast<double>(halfHeight), wall ? "wall" : "ends", static_cast<double>(swept));
                 CHECK(missed == 0);
             }
         }
@@ -369,24 +340,18 @@ TEST("a ray or a swept sphere hits a mesh from either side, unless that is past 
     CHECK(!cast(part, &mesh, at, NONE, glm::vec3(5.2f, 7.0f, 0.0f), glm::vec3(0, -1, 0), 0.0f).met);
     const TriangleMesh none;
     CHECK(!cast(part, &none, at, NONE, glm::vec3(0.3f, 7.0f, -0.7f), glm::vec3(0, -1, 0), 0.0f).met);
-}
 
-TEST("a sphere that starts beside an edge of a triangle and touches it hits that edge at once") {
-    // The sphere starts beside each edge, a tenth of the way along it, a tenth of a meter out and a twentieth of a meter up.
+    // With a limit of zero the sphere hits only what it already touches. It starts beside each edge of a single triangle, a tenth of the way along it, a tenth of a meter out and a twentieth of a meter up.
+    CHECK(!cast(part, &mesh, at, NONE, glm::vec3(0.3f, 2.3f, 0.2f), glm::vec3(0, -1, 0), 0.25f, 0.0f).met);
     const glm::vec3 corner[3] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 2.0f}, {2.0f, 0.0f, 0.0f}};
-    const TriangleMesh mesh(std::vector<glm::vec3>(corner, corner + 3));
-    Part part;
-    part.shape = Shape::Triangles;
+    const TriangleMesh single(std::vector<glm::vec3>(corner, corner + 3));
     for (int i = 0; i < 3; ++i) {
-        const glm::vec3 from  = corner[i];
-        const glm::vec3 to    = corner[(i + 1) % 3];
-        const glm::vec3 along = glm::normalize(to - from);
-        const glm::vec3 near  = from + (to - from) * 0.1f;
-        glm::vec3 out = near - corner[(i + 2) % 3];
+        const glm::vec3 along  = glm::normalize(corner[(i + 1) % 3] - corner[i]);
+        const glm::vec3 beside = glm::mix(corner[i], corner[(i + 1) % 3], 0.1f);
+        glm::vec3 out = beside - corner[(i + 2) % 3];
         out = glm::normalize(out - along * glm::dot(out, along));
         const glm::vec3 away = out * 0.1f + glm::vec3(0.0f, 0.05f, 0.0f);
-        const glm::vec3 down(0, -1, 0);
-        const Met hit = cast(part, &mesh, glm::vec3(0.0f), NONE, near + away, down, 0.25f, 0.0f);
+        const Met hit = cast(part, &single, at, NONE, at + beside + away, glm::vec3(0, -1, 0), 0.25f, 0.0f);
         REQUIRE(hit.met);
         CHECK(hit.t == 0.0f);
         CHECK_NEAR(hit.normal, glm::normalize(away), 1e-4f);
@@ -547,7 +512,7 @@ TEST("the bounds of a part and of a body hold every point of their shapes") {
     CHECK(bodyBounds(nullptr, 0).max == glm::vec3(0.0f));
 }
 
-TEST("rotationBetween gives the spin that turns one rotation into another in a second, the short way") {
+TEST("rotationBetween gives the spin by which turned takes one rotation to another, to the same bits in every build") {
     std::mt19937 random(4);
     const auto unit = [&] { return static_cast<float>(random() % 20001) / 10000.0f - 1.0f; };
     float worst = 0.0f;
@@ -556,67 +521,45 @@ TEST("rotationBetween gives the spin that turns one rotation into another in a s
         const glm::quat to   = glm::normalize(glm::quat{unit(), unit(), unit(), unit() + 0.01f});
         const glm::vec3 spin = rotationBetween(from, to);
         CHECK(glm::length(spin) <= glm::pi<float>() + 1e-4f);
-        // Turned by this spin for one second, from must become to.
-        const float     angle = glm::length(spin);
-        const glm::quat turn  = angle > 0.0f ? glm::angleAxis(angle, spin / angle) : glm::quat(1, 0, 0, 0);
-        const glm::quat got   = turn * from;
-        worst = std::max(worst, 1.0f - std::abs(glm::dot(got, to)));
+        worst = std::max(worst, 1.0f - std::abs(glm::dot(turned(from, spin, 1.0f), to)));
+        worst = std::max(worst, 1.0f - std::abs(glm::dot(turned(to, spin, -1.0f), from)));
     }
     CHECK(worst < 1e-5f);
     // The shorter way: a quarter turn back stays a quarter turn.
     const glm::quat quarter = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0));
     CHECK_NEAR(rotationBetween(quarter, NONE), glm::vec3(0.0f, -glm::half_pi<float>(), 0.0f), 1e-5f);
     CHECK_NEAR(rotationBetween(quarter, -quarter), glm::vec3(0.0f), 1e-6f);
-}
+    CHECK(turned(quarter, glm::vec3(0.0f), 1.0f) == quarter);
+    CHECK(turned(quarter, glm::vec3(3.7f, -120.0f, 41.0f), 0.0f) == quarter);
 
-TEST("rotationBetween is accurate, and gives the same bits in every build") {
-    double worst = 0.0;
-    for (int i = 1; i <= 100000; ++i) {
-        const double half    = glm::half_pi<double>() * i / 100000.0;
-        const float sine     = static_cast<float>(std::sin(half));
-        const float cosine   = static_cast<float>(std::cos(half));
-        const glm::vec3 spin = rotationBetween(NONE, glm::quat(cosine, sine, 0.0f, 0.0f));
-        const double exact   = 2.0 * std::atan2(static_cast<double>(sine), static_cast<double>(cosine));
-        worst = std::max(worst, std::abs(spin.x - exact) / exact);
+    // Each is accurate alone too: the angle of a turn up to half a circle, and a turn that goes around many times.
+    double worstAngle = 0.0;
+    double worstTurn  = 0.0;
+    for (int i = 1; i <= 200000; ++i) {
+        const double half   = glm::half_pi<double>() * i / 200000.0;
+        const float  sine   = static_cast<float>(std::sin(half));
+        const float  cosine = static_cast<float>(std::cos(half));
+        const double exact  = 2.0 * std::atan2(static_cast<double>(sine), static_cast<double>(cosine));
+        worstAngle = std::max(worstAngle, std::abs(rotationBetween(NONE, glm::quat(cosine, sine, 0.0f, 0.0f)).x - exact) / exact);
+
+        const float seconds = static_cast<float>(6400.0 * i / 200000.0);
+        const double angle  = static_cast<double>(seconds);
+        const glm::quat q   = turned(NONE, glm::vec3(2.0f, 0.0f, 0.0f), seconds);
+        worstTurn = std::max({worstTurn, std::abs(q.w - std::cos(angle)), std::abs(q.x - std::sin(angle))});
     }
-    CHECK(worst < 3e-7);
+    CHECK(worstAngle < 3e-7);
+    CHECK(worstTurn < 2e-7);
 
-    // For this pair the atan2f of a common C library rounds the angle one bit differently, which no build may do.
+    // For this pair and this turn the atan2f, the sine and the cosine of a common C library round one bit differently, which no build may do.
     const glm::quat from(0x1.c8481ep-3f, -0x1.4cc4a2p-1f, -0x1.2af3a6p-1f, -0x1.bad53p-2f);
     const glm::quat to(0x1.7d8a74p-1f, 0x1.92a678p-2f, -0x1.11c774p-1f, -0x1.075e0ep-4f);
     const glm::vec3 spin = rotationBetween(from, to);
-    uint32_t bits[3];
-    std::memcpy(bits, &spin, sizeof(bits));
-    CHECK(bits[0] == 0x3f83c8a6u);
-    CHECK(bits[1] == 0x3e9123fcu);
-    CHECK(bits[2] == 0x401a2faeu);
-}
-
-TEST("turned is accurate even after many turns, and gives the same bits in every build") {
-    double worst = 0.0;
-    for (int i = 0; i <= 200000; ++i) {
-        const float half   = static_cast<float>(6400.0 * i / 200000.0);
-        const glm::quat q  = turned(NONE, glm::vec3(2.0f, 0.0f, 0.0f), half);
-        const double angle = static_cast<double>(half);
-        worst = std::max({worst, std::abs(q.w - std::cos(angle)), std::abs(q.x - std::sin(angle))});
-    }
-    CHECK(worst < 2e-7);
-    // Turned back for the same time, it is where it started.
-    const glm::quat start = glm::normalize(glm::quat(0.5f, 0.5f, -0.5f, 0.4f));
-    const glm::vec3 spin(3.7f, -120.0f, 41.0f);
-    CHECK(std::abs(glm::dot(turned(turned(start, spin, 0.25f), spin, -0.25f), start)) > 1.0f - 1e-6f);
-    CHECK(turned(start, glm::vec3(0.0f), 1.0f) == start);
-    CHECK(turned(start, spin, 0.0f) == start);
-
-    // For this turn the sine and cosine of a common C library round one bit differently, which no build may do.
+    const uint32_t spinBits[3] = {0x3f83c8a6u, 0x3e9123fcu, 0x401a2faeu};
+    CHECK(std::memcmp(&spin, spinBits, sizeof(spinBits)) == 0);
     const glm::vec3 rounded(-0x1.486666p+7f, -0x1.506666p+7f, -0x1.0028f4p+5f);
     const glm::quat q = turned(glm::quat(0.5f, 0.5f, -0.5f, 0.5f), rounded, 1.0f / 64.0f);
-    uint32_t bits[4];
-    std::memcpy(bits, &q, sizeof(bits));
-    CHECK(bits[0] == 0xbf608498u);
-    CHECK(bits[1] == 0x3d883270u);
-    CHECK(bits[2] == 0x3eefe9ffu);
-    CHECK(bits[3] == 0xbda95c08u);
+    const uint32_t turnBits[4] = {0xbf608498u, 0x3d883270u, 0x3eefe9ffu, 0xbda95c08u};
+    CHECK(std::memcmp(&q, turnBits, sizeof(turnBits)) == 0);
 }
 
 TEST("a height grid finds every square near a box or a segment, and each only once") {
@@ -728,31 +671,22 @@ TEST("a height grid lays out its heights row by row around its center") {
     CHECK(near.normal.y > 0.0f);
 }
 
-TEST("a height grid that is moved takes its serial number along and leaves an empty grid behind") {
+TEST("every mesh and every height grid has a serial number of its own, which it takes along when it is moved") {
+    const auto numbered = [](auto built, const auto& twin) {
+        const uint64_t serial    = built.serial();
+        const uint32_t triangles = built.triangleCount();
+        CHECK(serial != 0);
+        CHECK(twin.serial() != 0);
+        CHECK(twin.serial() != serial);
+        const auto moved(std::move(built));
+        CHECK(moved.serial() == serial);
+        CHECK(moved.triangleCount() == triangles);
+        CHECK(built.serial() == 0);
+        CHECK(built.triangleCount() == 0);
+    };
+    numbered(gridMesh(2.0f, 2), gridMesh(2.0f, 2));
     const std::vector<float> heights(9, 0.0f);
-    HeightGrid grid(heights, 3, 2.0f);
-    const uint64_t serial = grid.serial();
-    const HeightGrid moved(std::move(grid));
-    CHECK(moved.serial() == serial);
-    CHECK(moved.triangleCount() == 8);
-    CHECK(grid.serial() == 0);
-    CHECK(grid.triangleCount() == 0);
-    CHECK(HeightGrid(heights, 3, 2.0f).serial() != serial);
-}
-
-TEST("every mesh has a serial number of its own, and a mesh emptied by a move has none") {
-    std::vector<uint64_t> serials;
-    for (int i = 0; i < 4; ++i) serials.push_back(gridMesh(2.0f, 2).serial());
-    for (size_t i = 0; i < serials.size(); ++i) {
-        CHECK(serials[i] != 0);
-        for (size_t j = 0; j < i; ++j) CHECK(serials[i] != serials[j]);
-    }
-    TriangleMesh built    = gridMesh(2.0f, 2);
-    const uint64_t serial = built.serial();
-    const TriangleMesh moved(std::move(built));
-    CHECK(moved.serial() == serial);
-    CHECK(built.serial() == 0);
-    CHECK(built.triangleCount() == 0);
+    numbered(HeightGrid(heights, 3, 2.0f), HeightGrid(heights, 3, 2.0f));
     CHECK(TriangleMesh().serial() == 0);
 }
 
@@ -830,74 +764,17 @@ TEST("a height grid that is written in pieces answers exactly as one built of th
     }
 }
 
-TEST("a write gives a new serial number only to the grid and to the ground that it changed") {
-    std::vector<float> heights = hills(41, 0.5f);
-    HeightGrid grid(heights, 41, 0.5f);
-    const uint64_t built = grid.serial();
-    // A point in the middle of square (i, j); the grid has 20 squares on each side of its center.
-    const auto under = [&](uint32_t i, uint32_t j) {
-        const glm::vec2 middle = (glm::vec2(i, j) - 19.5f) * 0.5f;
-        const glm::vec3 at(middle.x, 0.0f, middle.y);
-        return grid.serialUnder(AABB{at - glm::vec3(0.1f), at + glm::vec3(0.1f)});
-    };
-    for (const uint32_t at : {0u, 7u, 8u, 20u, 39u}) CHECK(under(at, at) == built);
-    const auto raise = [&](uint32_t i, uint32_t j) { heights[j * 41 + i] += 0.25f; };
-
-    // Written with the heights it already has, no number may change, neither the grid's nor a block's.
-    grid.write(heights, {{glm::uvec2(0), glm::uvec2(40)}});
-    CHECK(grid.serial() == built);
-    for (uint32_t at = 0; at < 40; ++at) CHECK(under(at, 39 - at) == built);
-
-    // With one point raised, the four squares around it get the new number and no other does, not even one beside them. This point lies where four blocks of eight squares a side meet.
-    raise(8, 16);
-    grid.write(heights, {{glm::uvec2(0), glm::uvec2(40)}});
-    const uint64_t written = grid.serial();
-    CHECK(written != built);
-    CHECK(HeightGrid(heights, 41, 0.5f).serial() != written);
-    for (const uint32_t i : {7u, 8u}) {
-        for (const uint32_t j : {15u, 16u}) CHECK(under(i, j) == written);
-    }
-    CHECK(under(9, 16) == built);
-    CHECK(under(8, 17) == built);
-    CHECK(under(16, 16) == built);
-    CHECK(under(7, 7) == built);
-    CHECK(under(39, 39) == built);
-    // A box over many blocks gets the newest of their numbers. A box beside the grid gets 0, and so does one over a grid without ground.
-    const AABB all{glm::vec3(-20.0f), glm::vec3(20.0f)};
-    CHECK(grid.serialUnder(all) == written);
-    uint64_t last = written;
-    for (const glm::uvec2& at : {glm::uvec2(40, 40), glm::uvec2(40, 0), glm::uvec2(0, 40), glm::uvec2(0)}) {
-        raise(at.x, at.y);
-        grid.write(heights, {{at, at}});
-        CHECK(grid.serial() > last);
-        last = grid.serial();
-        CHECK(grid.serialUnder(all) == last);
-        const glm::uvec2 square = glm::min(at, 39u);
-        CHECK(under(square.x, square.y) == last);
-    }
-    // Only the points of the region are read, so a point raised beside it changes nothing yet.
-    raise(20, 20);
-    grid.write(heights, {{glm::uvec2(0), glm::uvec2(19, 40)}});
-    CHECK(grid.serial() == last);
-    CHECK(grid.serialUnder(AABB{glm::vec3(11.0f, 0.0f, 0.0f), glm::vec3(12.0f, 1.0f, 1.0f)}) == 0);
-    CHECK(HeightGrid().serialUnder(AABB{glm::vec3(-1.0f), glm::vec3(1.0f)}) == 0);
-
-    const HeightGrid moved(std::move(grid));
-    CHECK(moved.serial() == last);
-    CHECK(moved.serialUnder(AABB{glm::vec3(1.0f), glm::vec3(1.5f)}) == built);
-}
-
-TEST("a write renumbers the squares around each point it changed and no other, and a box never answers older than a change under it") {
+TEST("a write to a height grid renumbers the squares around each point that it changed, and no other") {
     // Five blocks of eight squares and one of a single square. A point on the line between two blocks belongs to both.
     const uint32_t resolution = 42;
     const uint32_t squares    = resolution - 1;
     std::vector<float> heights = hills(resolution, 0.5f);
     HeightGrid grid(heights, resolution, 0.5f);
     // A box just inside the squares from first to last.
-    const auto under = [&](const glm::uvec2& first, const glm::uvec2& last) {
+    const auto over = [&](const glm::uvec2& first, const glm::uvec2& last) {
         const glm::vec2 from = (glm::vec2(first) + 0.1f - 0.5f * static_cast<float>(squares)) * 0.5f;
         const glm::vec2 to   = (glm::vec2(last) + 0.9f - 0.5f * static_cast<float>(squares)) * 0.5f;
-        return grid.serialUnder(AABB{glm::vec3(from.x, 0.0f, from.y), glm::vec3(to.x, 1.0f, to.y)});
+        return AABB{glm::vec3(from.x, 0.0f, from.y), glm::vec3(to.x, 1.0f, to.y)};
     };
     // The grid's number when each square last changed.
     std::vector<uint64_t> changedAt(static_cast<size_t>(squares) * squares, grid.serial());
@@ -934,10 +811,11 @@ TEST("a write renumbers the squares around each point it changed and no other, a
                 bool moved = false;
                 for (const glm::uvec2& at : changed) moved = moved || (i <= at.x && at.x <= i + 1 && j <= at.y && at.y <= j + 1);
                 if (moved) changedAt[static_cast<size_t>(j) * squares + i] = grid.serial();
-                const uint64_t number = under({i, j}, {i, j});
+                const uint64_t number = grid.serialUnder(over({i, j}, {i, j}));
                 if (moved ? number != grid.serial() : number > was) ++wrong;
             }
         }
+        // A box over several squares never answers older than a change under it.
         for (int box = 0; box < 20; ++box) {
             const glm::uvec2 a(random() % squares, random() % squares);
             const glm::uvec2 b(random() % squares, random() % squares);
@@ -947,10 +825,28 @@ TEST("a write renumbers the squares around each point it changed and no other, a
             for (uint32_t j = first.y; j <= last.y; ++j) {
                 for (uint32_t i = first.x; i <= last.x; ++i) newest = std::max(newest, changedAt[static_cast<size_t>(j) * squares + i]);
             }
-            if (under(first, last) < newest) ++wrong;
+            if (grid.serialUnder(over(first, last)) < newest) ++wrong;
         }
     }
     CHECK(wrong == 0);
+
+    // Written with the heights that it has, or with a point raised beside the region, it keeps every number.
+    const uint64_t last = grid.serial();
+    grid.write(heights, {{glm::uvec2(0), glm::uvec2(squares)}});
+    CHECK(grid.serial() == last);
+    heights[0] += 0.25f;
+    grid.write(heights, {{glm::uvec2(1), glm::uvec2(squares)}});
+    CHECK(grid.serial() == last);
+    // There is no ground beside a grid, nor in an empty one.
+    const AABB beside{glm::vec3(11.0f, 0.0f, 0.0f), glm::vec3(12.0f, 1.0f, 1.0f)};
+    CHECK(grid.serialUnder(beside) == 0);
+    CHECK(HeightGrid().serialUnder(beside) == 0);
+    // The numbers of its squares move with it.
+    const AABB corner     = over({0, 0}, {0, 0});
+    const uint64_t before = grid.serialUnder(corner);
+    REQUIRE(before != last);
+    const HeightGrid moved(std::move(grid));
+    CHECK(moved.serialUnder(corner) == before);
 }
 
 TEST("a height grid takes at most an eighth more memory than its heights") {
@@ -961,7 +857,7 @@ TEST("a height grid takes at most an eighth more memory than its heights") {
     CHECK(grid.bytes() * 8 <= heights * 9);
 }
 
-TEST("a mesh and a height grid assert on points that they cannot hold") {
+TEST("a mesh, a height grid and a cast assert on numbers that break their rules") {
     if (!Vkm::Log::ASSERTS) skip("the library's asserts are off in this build (VKM_LOG_ASSERTS)");
 
     const glm::vec3 a(0.0f);
@@ -999,24 +895,19 @@ TEST("a mesh and a height grid assert on points that they cannot hold") {
     CHECK(write(flat, {2, 0}, {1, 2}) == Ended::Stopped);
     CHECK(write(flat, {0, 2}, {2, 1}) == Ended::Stopped);
     CHECK(inChild([] { HeightGrid().write({}, {{glm::uvec2(0), glm::uvec2(0)}}); }) == Ended::Stopped);
-}
 
-TEST("sweepPart asserts on a cast that breaks its rules") {
-    if (!Vkm::Log::ASSERTS) skip("the library's asserts are off in this build (VKM_LOG_ASSERTS)");
-
-    const Part part = boxPart(glm::vec3(1.0f));
-    const auto cast = [&](const Cast& at) {
+    const auto swept = [&](const glm::vec3& dir, float radius, float limit) {
         return inChild([&] {
             Hit hit;
-            sweepPart(part, Pose{}, at, hit);
+            sweepPart(boxPart(glm::vec3(1.0f)), Pose{}, Cast{glm::vec3(0.0f, 10.0f, 0.0f), dir, radius, limit}, hit);
         });
     };
-    const glm::vec3 from(0.0f, 10.0f, 0.0f);
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -1.0f, 0.0f), 0.5f, 20.0f}) == Ended::Returned);
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -2.0f, 0.0f), 0.5f, 20.0f}) == Ended::Stopped);
+    const glm::vec3 down(0.0f, -1.0f, 0.0f);
+    CHECK(swept(down, 0.5f, 20.0f) == Ended::Returned);
+    CHECK(swept(down * 2.0f, 0.5f, 20.0f) == Ended::Stopped);
     // A direction just past UNIT_SLACK, and one just within it.
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -1.0006f, 0.0f), 0.5f, 20.0f}) == Ended::Stopped);
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -1.0004f, 0.0f), 0.5f, 20.0f}) == Ended::Returned);
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -1.0f, 0.0f), -0.5f, 20.0f}) == Ended::Stopped);
-    CHECK(cast(Cast{from, glm::vec3(0.0f, -1.0f, 0.0f), 0.5f, -1.0f}) == Ended::Stopped);
+    CHECK(swept(down * 1.0006f, 0.5f, 20.0f) == Ended::Stopped);
+    CHECK(swept(down * 1.0004f, 0.5f, 20.0f) == Ended::Returned);
+    CHECK(swept(down, -0.5f, 20.0f) == Ended::Stopped);
+    CHECK(swept(down, 0.5f, -1.0f) == Ended::Stopped);
 }

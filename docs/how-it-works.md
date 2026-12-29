@@ -32,7 +32,7 @@ A step does this, in order:
 5. **It wakes every sleeping island that something disturbs** ([sleeping](#sleeping)).
 6. **It solves** each island's contacts and joints together in sub-steps, and moves the poses in each of them. The islands run on the caller's `Workers` ([islands on threads](#islands-on-threads)).
 7. **It holds fast bodies** at the surfaces they would have passed through.
-8. **It marks the contacts that touched** ([what touches](#what-touches)), and names the triggers that a fast body crossed ([what a fast body crosses](#what-a-fast-body-crosses)).
+8. **It marks the contacts that touched** ([what touches](#what-touches)), and names what a fast body crossed ([what a fast body crosses](#what-a-fast-body-crosses)).
 9. **It writes the result back** and puts islands that have rested long enough to sleep.
 
 A step writes an in-and-out field of a body only when it has a new value for it, and it always writes the out fields:
@@ -112,7 +112,7 @@ A point that bounces came in faster than `RESTITUTION_THRESHOLD`, a speed that c
 
 ### What touches
 
-A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other, and one that crossed within the step by the point where the two first met.
+A contact touches when its bodies overlapped there as the step began, or when the solve pushed them apart there. Only contacts that touch hold a body (`held`), make the pair one that `touching()` names, and are handed out by `manifolds()`, so a caller that reads them never meets a gap the bodies did not close. `touching()` names a pair by the contact that struck hardest: of those that touched, the one where the two bodies approached fastest as the step began, the first of equals. So a board that stood on one end and slams down flat is told by the end that fell. A pair with a trigger is named by the first contact found, because the narrowphase looks for no other. Two of which one crossed the other within the step are named by the point where they first met.
 
 ## The solver
 
@@ -215,7 +215,7 @@ The limit exists because a contact is found once a step. A corner that has just 
 
 Contacts are found where the bodies are when the step begins. A small body that is fast enough to cross a thin floor in one step would be past it without ever touching it. After the solve, the step therefore follows the fast bodies along their move and stops those that would pass through a surface. This is the **fast-body hold**.
 
-It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one.
+It stops a body only at **barriers**, the things no contact pushes: static and kinematic bodies, and those simulated by another program. It does not stop a body at a `Dynamic` one, but it says that the two met ([what a fast body crosses](#what-a-fast-body-crosses)).
 
 ### The skeleton and the core
 
@@ -255,15 +255,19 @@ One case is open. When a kinematic body turns far in a step, as a fast paddle do
 
 ### What a fast body crosses
 
-After the hold, the step follows each fast body once more, to where the hold left it, and looks for the triggers on its way. A trigger that is fast itself is followed too, past every body that is not `Static`. What is found only adds a pair to `touching()`: it pushes nothing, wakes nothing and changes nothing in the steps that come.
+After the hold, the step follows each fast body once more, to where the hold left it, and looks for what the hold let it through: triggers, and `Dynamic` bodies such as a crate or a character. One that its caller moves is followed as well, along the straight line and the turn that its velocities give, but only past triggers. A trigger that is fast itself is followed past every body that is not `Static`, so a swung blade senses each body that it goes through.
 
-**A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a trigger is sensed as far out as the narrowphase would sense it. One made of triangles is met from either side, by what goes through its surface.
+What is found only adds a pair to `touching()`, with the point, the normal and the speed of the moment when the two first touched. It pushes nothing, wakes nothing and changes nothing in the steps that come. A body that goes through several in one step names each of them, in the order of their ids and not of its way.
+
+**A pair is named here only when the two touch neither as the step begins nor as it ends.** The narrowphase names the first in this step and the second in the next one, so a body that comes to rest in a trigger is not sensed a step sooner than a slow one. The whole part is followed and not its core, so a pair is found as far out as the narrowphase would find it. A trigger made of triangles is met from either side, by what goes through its surface.
 
 What stays open:
 
-- **A body that its caller moves**, a `Kinematic` one or one that another program simulates, is not followed, so it can still cross a trigger unseen. A trigger that its caller moves senses the fast bodies that cross it, but it can pass a slow one unseen.
-- **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of a trigger unseen, but never cross one that stands still.
-- **A trigger that spins** is taken as standing still, as a barrier is, and what crosses it is followed along a straight line and not along the arc. A body that brushes its edge can therefore be missed, or named though it passed just beside.
+- **A body that moves less than its core's radius in the step** is not fast. It can cut the corner of another body unseen, but never cross one that stands still.
+- **A body that ends the step inside a `Dynamic` one** is named in the next step, by a contact like any other. The point then lies where the two overlap, and the speed can be zero, because past the middle the way out leads ahead.
+- **Two that both turn** are not both followed along their arcs. The one that turns further is, and the other is taken as standing still where it ends, as a barrier is. A body that brushes the edge of the two can therefore be missed, or named though it passed just beside. A ball that rolls does not count as turning, nor a capsule that rolls about its own axis.
+- **A trigger that turns by more than some 45 degrees in the step,** over a small body and past it, can miss it.
+- **A part made of triangles** has no core, so it is not followed. A trigger of triangles that its caller moves senses the fast bodies that it meets, and can pass a slow one unseen.
 
 ## Sleeping
 
@@ -331,7 +335,7 @@ A step can itself carry a body out of the domain, when it falls off the world or
 
 - **Every number it hands back is finite.**
 - **No part's center passes through a surface** that the fast-body hold guards. A part is therefore never deeper in a surface than the distance from its center to its own surface, plus its sink.
-- **A body at rest lies no deeper than twice its sink, and under its own weight, outside a wedge, no deeper than `MAX_SINK`, unless it stands on one corner: then up to 7 times a ball's sink.** Far from the origin, what rounding leaves is added to each. A body that fell asleep while a contact was still lifting it keeps what the lift had left.
+- **A body at rest lies no deeper than twice its sink, and under its own weight, outside a wedge, no deeper than `MAX_SINK`, unless it stands on one corner or two: then up to 7 times a ball's sink.** Far from the origin, what rounding leaves is added to each. A body that fell asleep while a contact was still lifting it keeps what the lift had left.
 - **It makes no energy,** except for a few small amounts that are listed under [energy](#energy).
 - **A bounce keeps its height.** Inside `MAX_TURN`, a bounce keeps at least 0.9 of the energy that comes back faster than `RESTITUTION_THRESHOLD`. That is 0.95 of the speed. A difference in speed of 5 % is about the smallest that a viewer notices (McKee, "A local mechanism for differential velocity detection", 1981).
 
@@ -341,7 +345,7 @@ A step can itself carry a body out of the domain, when it falls off the world or
 |-------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------|---------------------------------------------------------------------------------------|
 | A box's half-size, a capsule's radius           | At least `MIN_SIZE`, 1 cm                                                                                                                                   | `unfit`                 | step.cpp; solver.cpp and fast.cpp, with bodies as small as `unfit` takes              |
 | Where a body lies                               | `MAX_EXTENT`, 1 km from the origin along each axis, for its origin and every point of its parts                                                             | `unfit`                 | step.cpp; domain.cpp, with scenes at the corners of the world                         |
-| A `Dynamic` body's shape                        | Its largest inertia is at most `MAX_INERTIA_SPREAD`, 1e5, times its smallest                                                                                | `unfit`                 | step.cpp; solver.cpp, with a capsule as long and thin as that allows                  |
+| A `Dynamic` body's shape                        | Its largest inertia is at most `MAX_INERTIA_SPREAD`, 1e5, times its smallest                                                                                | `unfit`                 | step.cpp; domain.cpp, with a capsule as long and thin as that allows                  |
 | A `Dynamic` body's mass                         | `MIN_MASS` to `MAX_MASS`, 1e-12 to 1e9 kg                                                                                                                   | `unfit`                 | step.cpp; domain.cpp                                                                  |
 | A body's speed                                  | `MAX_SPEED`, 1 km/s at its fastest point, its spin included                                                                                                 | `unfit`                 | step.cpp; domain.cpp, with bodies that fast                                           |
 | A surface's speed                               | `MAX_SPEED` for `surfaceVelocity`                                                                                                                           | `unfit`                 | step.cpp                                                                              |
@@ -351,10 +355,10 @@ A step can itself carry a body out of the domain, when it falls off the world or
 | A `Distance` joint's length                     | The diagonal of the world, 3,464 m                                                                                                                          | `unfit`                 | step.cpp                                                                              |
 | A step's length                                 | `MAX_DT`, 1/60 s                                                                                                                                            | `unfit`                 | step.cpp; domain.cpp, with steps up to it                                             |
 | A step's sub-steps                              | At least `MIN_SUB_STEPS`, 4, and no upper limit                                                                                                             | `unfit`                 | step.cpp; domain.cpp, at 4 and at 16                                                  |
-| A `Dynamic` body's pull                         | `MAX_ACCELERATION`, 20 m/s^2, about 2 g                                                                                                                     | `unfit`                 | step.cpp; fast.cpp; domain.cpp                                                        |
+| A `Dynamic` body's pull                         | `MAX_ACCELERATION`, 30 m/s^2, about 3 g                                                                                                                     | `unfit`                 | step.cpp; fast.cpp; domain.cpp                                                        |
 | The other numbers of bodies and joints          | Restitution and stiffness from 0 to 1; friction, damping and `holdTorque` zero or more; `holdHertz` above zero                                              | `unfit`                 | step.cpp                                                                              |
 | A load                                          | `MAX_CONTACT_LOAD`: a body carries up to 30 times its own weight, and is at least four times as thick as it then sinks                                      | Nothing                 | solver.cpp, with a heavy body on a light one; domain.cpp                              |
-| How deep a resting body sinks                   | `MAX_SINK`, `(1 - CORE_SIZE) * MIN_SIZE`: 2.5 mm under its own weight, the quarter its core leaves out. A load, or one corner it stands on, sinks it deeper | Nothing                 | domain.cpp, at the origin, at the world's edge and on one corner                      |
+| How deep a resting body sinks                   | `MAX_SINK`, `(1 - CORE_SIZE) * MIN_SIZE`: 2.5 mm under its own weight, the quarter its core leaves out. A load, or one or two corners alone, sink it deeper | Nothing                 | domain.cpp, at the origin, at the world's edge and on one corner                      |
 | A joint's load                                  | `MAX_JOINT_LOAD`: a link carries up to 3 times its own weight                                                                                               | Nothing                 | domain.cpp, with chains; joints.cpp, with light links of two kinds at 10 and 30 times |
 | A body set on a `Dynamic` body                  | It touches that body, or falls onto it slower than its core's radius a step                                                                                 | Nothing                 | domain.cpp, with a body on a box                                                      |
 | A body its caller moves                         | It is handed in where the step ends, with velocities equal to its move over `dt`                                                                            | Nothing                 | fast.cpp                                                                              |
@@ -366,7 +370,7 @@ A step can itself carry a body out of the domain, when it falls off the world or
 
 ### How deep a body sinks
 
-A contact is a spring with a frequency of 30 Hz (`CONTACT_HERTZ`), so a pull of a sinks a body by a / (2 pi 30 Hz)^2. At `MAX_ACCELERATION` that is `DEEPEST_SINK`, 0.56 mm. Three things make it deeper:
+A contact is a spring with a frequency of 30 Hz (`CONTACT_HERTZ`), so a pull of a sinks a body by a / (2 pi 30 Hz)^2. At `MAX_ACCELERATION` that is `DEEPEST_SINK`, 0.84 mm. Three things make it deeper:
 
 - **A contact away from the body's center.** A push there also turns the body, so the spring works on less mass. The sink grows by the body's mass over the mass at that point: 1 for a ball, 4 at the end of a capsule, 5.5 at the corner of a rod-like box and 7 at the corner of a plate, the most any body has.
 - **A load.** A body that carries R times its own weight sinks (1 + R) times as deep. On a body that moves too, the spring works on both, on m M / (m + M) with m its mass and M the mass below it, so it sinks 1 + m / M times deeper again. The top of a stack of n equal crates therefore sinks n^2 times as deep as one crate on the floor.
@@ -374,13 +378,13 @@ A contact is a spring with a frequency of 30 Hz (`CONTACT_HERTZ`), so a pull of 
 
 ### Why these limits
 
-- **The least size and the pull.** A check at compile time holds the end of a thin rod, at `MAX_ACCELERATION`, inside the outer quarter that the core of the least part leaves out, `MAX_SINK`. A body that stands on one corner sinks up to 7 times a ball's sink, past `MAX_SINK` for a part near the least size under more than about 1.3 g. Its core then reaches what it stands on: the fast-body hold follows the part but does not move it, and it rests and sleeps. A core small enough for that corner would change every fast landing, so the promise names the case instead. A part only a few tenths of a millimeter thick falls through the seams of a mesh.
+- **The least size and the pull.** A check at compile time holds a thin rod that lies on its two ends, at `MAX_ACCELERATION`, inside the outer quarter that the core of the least part leaves out, `MAX_SINK`: each end carries half of the weight, so the rod sinks twice as deep as a ball. A thin plate across two opposite corners sinks up to 3.5 times as deep as a ball, and a body that stands on one corner up to 7 times. For a part near the least size that is past `MAX_SINK` under more than about 2.6 g and 1.3 g. Its core then reaches what it stands on: the fast-body hold follows the part but does not move it, and it rests and sleeps. A core small enough for that corner would change every fast landing, so the promise names the case instead. A part only a few tenths of a millimeter thick falls through the seams of a mesh.
 - **The size of the world.** At `MAX_EXTENT` neighboring floats lie closer than `CONTACT_TOLERANCE`, and twice as far out they do not. A body that rests out there lies slightly deeper, because the small moves that would lift it are rounded away.
 - **The shape.** `MAX_INERTIA_SPREAD` allows a box about 447 times as long as it is thick, or a capsule 388 times. A joint's hold on an angle works with the inertia as one matrix in world space, in double. The spins it acts on are floats, which keep a small entry only to about a ten-millionth of a large one. Contacts and the points of joints use the inertia in the body's own axes, where nothing is lost.
 - **The mass.** Within this range and these sizes, every inertia and every inverse is a normal float. Apart from that, the mass alone changes nothing about a step.
 - **The speed.** It is about that of a rifle bullet.
 - **The anchor of a `Distance` joint.** Fastened outside its body's bound, it can make energy ([Joints](#joints)).
-- **The length of a step.** In a step of `MAX_DT`, a body let go at `MAX_ACCELERATION` falls less than the core's radius of the smallest part, which a check at compile time holds, so a body that is let go while it touches another never counts as a fast one. A contact's spring also needs short sub-steps ([`CONTACT_HERTZ`](#where-the-constants-come-from)).
+- **The length of a step, with the pull.** In a step of `MAX_DT`, two bodies pulled at `MAX_ACCELERATION` close no wider gap than an approach at `RESTITUTION_THRESHOLD` does, which a check at compile time holds, so an approach fast enough to bounce closes any gap that a pair keeps ([gaps](#gaps)). A body let go at that pull falls 8.3 mm in such a step. One with a half-size under 1.1 cm then counts as a fast one, which costs a search and moves it no differently. A contact's spring also needs short sub-steps ([`CONTACT_HERTZ`](#where-the-constants-come-from)).
 - **A load.** `MAX_CONTACT_LOAD` is what a step promises to hold. Past it the lowest body of a stack sinks deeper, until the stack squeezes it out sideways, and a light deck under a heavy body lies deep in the floor and the body as deep in the deck. A heavier or a thicker body at the bottom helps. Two ways to hold such a load stiffer were tried and dropped. A spring that stiffens with the load outruns the solver, whose pass closes only m / (m + M) of what is left: tall stacks fell and the deck shook. A contact that counts the heavier body as at most 30 times the lighter no longer keeps momentum: the floor feels less than stands on it, and a ball that bounces off a body so counted gains energy.
 - **A body set on a `Dynamic` body.** The fast-body hold stops a body only at what no contact pushes, so a fast one could pass into a `Dynamic` body.
 - **A body its caller moves.** The step follows such a body from where it begins to where it ends. The velocities tell the step where it begins. They are also what the body's contacts feel.
@@ -440,7 +444,7 @@ A constant is of one of five kinds. A **limit** is a promise of the domain, test
 
 **This library's own:**
 
-- **`CORE_SIZE`, 0.75**. The two checks at compile time under [the least size and the length of a step](#why-these-limits) hold it: what it leaves out of the least part takes the sink at the end of a thin rod, and its core is more than a body let go falls in a step.
+- **`CORE_SIZE`, 0.75**. What it leaves out of the least part takes the sink of a thin rod on its two ends, which a check at compile time holds ([why these limits](#why-these-limits)).
 - **`ALONG_SINE_SQ`, 0.5**, is 45 degrees: a capsule runs along a segment or across it.
 - **`Joint::holdHertz`, 8 by default**, is a caller's setting: how stiffly a joint holds its angle.
 

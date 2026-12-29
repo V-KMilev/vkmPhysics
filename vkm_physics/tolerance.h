@@ -16,6 +16,6 @@ inline constexpr float CONTACT_TOLERANCE = MAX_EXTENT * std::numeric_limits<floa
 
 // How far two bodies in touch overlap.
 
-inline constexpr float MAX_SINK = (1.0f - CORE_SIZE) * MIN_SIZE;  ///< How deep a body that rests under its own weight sinks into another at most, meters: the outer quarter of the least part, which its core leaves out. A load, a wedge or a single corner it stands on sinks it deeper, and far from the origin what rounding leaves is added (docs/how-it-works.md, "The domain")
+inline constexpr float MAX_SINK = (1.0f - CORE_SIZE) * MIN_SIZE;  ///< How deep a body that rests under its own weight sinks into another at most, meters: the outer quarter of the least part, which its core leaves out. A load, a wedge, or one or two corners alone sink it deeper, and far from the origin what rounding leaves is added (docs/how-it-works.md, "The domain")
 
 } // namespace Vkm::Physics

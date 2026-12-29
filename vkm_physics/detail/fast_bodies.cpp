@@ -12,6 +12,7 @@
 
 #include "vkm_physics/detail/body_frame.h"
 #include "vkm_physics/detail/gjk.h"
+#include "vkm_physics/detail/islands.h"
 #include "vkm_physics/detail/pairs.h"
 #include "vkm_physics/detail/part_triangles.h"
 #include "vkm_physics/detail/profile.h"
@@ -37,16 +38,16 @@ struct Placed {
     glm::quat rotation = {1.0f, 0.0f, 0.0f, 0.0f};
 };
 
-// A part's skeleton, in its body's frame and measured from the center of mass: the part shrunk by its smallest half-size on every side, which leaves a point, a segment or a flat box.
+// A part's skeleton, in its body's frame and measured from the point that Move follows: the part shrunk by its smallest half-size on every side, which leaves a point, a segment or a flat box.
 struct Skeleton {
     glm::vec3 center = {0.0f, 0.0f, 0.0f};
     glm::vec3 half   = {0.0f, 0.0f, 0.0f};
     float     core   = 0.0f;  ///< Radius of the core around the skeleton, meters; zero for a part made of triangles
 };
 
-Skeleton skeletonOf(const Part& part, const glm::vec3& massCenter) {
+Skeleton skeletonOf(const Part& part, const glm::vec3& pivot) {
     Skeleton skeleton;
-    skeleton.center = part.center - massCenter;
+    skeleton.center = part.center - pivot;
     switch (part.shape) {
         case Shape::Box: {
             const float least = glm::min(
@@ -108,15 +109,27 @@ glm::quat rotationAt(const Move& move, float share) {
     return turned(move.turnedFrom, move.turn, share);
 }
 
-// How a body the solve moved goes through the step.
+// Whether the solve moved the body. Another one stands where its caller put it, or sleeps.
+bool isSolved(const Tick& tick, uint32_t body) {
+    return tick.solverBodies[body].invMass > 0.0f;
+}
+
+// The point of a body, in its own frame, that goes along a straight line in the step while the body turns about it: the center of mass, or the origin of one that its caller moves, whose velocity is the origin's.
+glm::vec3 pivotOf(const Tick& tick, uint32_t body) {
+    return isSolved(tick, body) ? tick.bodyFrames[body].model.center : glm::vec3(0.0f);
+}
+
+// How a body goes through the step.
 Move moveOf(const Tick& tick, uint32_t body) {
     const BodyFrame& frame = tick.bodyFrames[body];
     const SolverBody& solverBody = tick.solverBodies[body];
+    const Body& placed = tick.bodies[body];
+    const bool solved = isSolved(tick, body);
     Move move;
-    move.from       = frame.position + frame.rotation * frame.model.center;
-    move.by         = solverBody.position - move.from;
+    move.from       = frame.position + frame.rotation * pivotOf(tick, body);
+    move.by         = (solved ? solverBody.position : placed.position) - move.from;
     move.turnedFrom = frame.rotation;
-    move.turn       = solverBody.turn;
+    move.turn       = solved ? solverBody.turn : rotationBetween(frame.rotation, placed.rotation);
     return move;
 }
 
@@ -423,9 +436,9 @@ void trianglesNear(
 }
 
 // A part itself in a skeleton's place: a box with its corners and no core, or a capsule's segment with the whole capsule as its core.
-Skeleton wholeOf(const Part& part, const glm::vec3& massCenter) {
+Skeleton wholeOf(const Part& part, const glm::vec3& pivot) {
     const bool box = part.shape == Shape::Box;
-    Skeleton whole = skeletonOf(part, massCenter);
+    Skeleton whole = skeletonOf(part, pivot);
     if (box) whole.half = part.halfExtents;
     whole.core = box ? 0.0f : part.radius;
     return whole;
@@ -465,14 +478,14 @@ bool endsOn(const Advance& whole, const SupportShape& shape, float rounding) {
 // Lower @p passage to where @p part first touches @p other on its way. False when the two touch as the move ends.
 bool passPart(
     const Part& part,
-    const glm::vec3& massCenter,
+    const glm::vec3& pivot,
     const Move& move,
     const Part& other,
     const Pose& at,
     Passage& passage,
     NarrowphaseChunk& scratch
 ) {
-    const Advance whole  = advanceOf(wholeOf(part, massCenter), move);
+    const Advance whole  = advanceOf(wholeOf(part, pivot), move);
     const float rounding = other.shape == Shape::Capsule ? other.radius : 0.0f;
     const AABB reach     = reachOf(whole, bulgeOf(whole) + whole.skeleton.core + rounding + CONTACT_TOLERANCE);
 
@@ -525,66 +538,104 @@ bool passPart(
     return true;
 }
 
-// Where the body of @p proxy stands as the step ends, before the step writes it there.
-Placed endOf(const Tick& tick, const ColliderProxy& proxy) {
-    const SolverBody& solverBody = tick.solverBodies[proxy.body];
-    const Body& body = tick.bodies[proxy.body];
-    if (solverBody.invMass == 0.0f) return {body.position, body.rotation};
-    const glm::vec3& center = tick.bodyFrames[proxy.body].model.center;
-    return {solverBody.position - solverBody.rotation * center, solverBody.rotation};
+// How the surface of a body goes through the step: its move, but for a spin that moves no point of the surface. That is any spin of a ball, and the spin of a capsule about its own axis.
+Move surfaceMoveOf(const Tick& tick, uint32_t body) {
+    const SolverBody& solverBody = tick.solverBodies[body];
+    Move move = moveOf(tick, body);
+    if (!isSolved(tick, body) || solverBody.freeAxis == glm::vec3(0.0f)) return move;
+    move.turn = glm::vec3(0.0f);
+    if (solverBody.spine == 0.0f) return move;
+    const glm::vec3 axis = solverBody.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::quat tip(1.0f + glm::dot(solverBody.freeAxis, axis), glm::cross(solverBody.freeAxis, axis));
+    move.turn = rotationBetween(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::normalize(tip));
+    return move;
 }
 
 // Where the body of @p self first touches that of @p other on its way through the step; not met when it touches it no more than at the end, which the next step finds.
 Passage passageOf(Tick& tick, const ColliderProxy& self, const ColliderProxy& other) {
-    const Placed placed = endOf(tick, other);
+    const Move selfMove  = surfaceMoveOf(tick, self.body);
+    const Move otherMove = surfaceMoveOf(tick, other.body);
+    const glm::quat turnedTo = rotationAt(otherMove, 1.0f);
+    const Placed placed{otherMove.from + otherMove.by - turnedTo * pivotOf(tick, other.body), turnedTo};
     const Pose at{placed.position, glm::mat3_cast(placed.rotation)};
-    const Move move = seenFrom(moveOf(tick, self.body), tick.bodyFrames[other.body], placed);
-    const glm::vec3 massCenter = tick.bodyFrames[self.body].model.center;
+    const Move move = seenFrom(selfMove, tick.bodyFrames[other.body], placed);
+    const glm::vec3 pivot = pivotOf(tick, self.body);
     Passage passage;
     for (uint32_t i = self.firstPart; i < self.firstPart + self.partCount; ++i) {
+        if (madeOfTriangles(tick.parts[i].shape)) continue;
         for (uint32_t j = other.firstPart; j < other.firstPart + other.partCount; ++j) {
-            if (!passPart(tick.parts[i], massCenter, move, tick.parts[j], at, passage, tick.crossingScratch)) {
+            if (!passPart(tick.parts[i], pivot, move, tick.parts[j], at, passage, tick.crossingScratch)) {
                 return Passage{};
             }
         }
     }
+    if (!passage.met) return passage;
+    // The other body was taken as standing where it ends. The touch goes back to where the two were as they met.
+    const float share    = passage.share;
+    const glm::quat back = rotationAt(selfMove, share) * glm::conjugate(rotationAt(move, share));
+    passage.point  = selfMove.from + selfMove.by * share + back * (passage.point - (move.from + move.by * share));
+    passage.normal = back * passage.normal;
     return passage;
 }
 
-// The box around everything a body goes through in the step.
-AABB sweptBounds(const Tick& tick, const ColliderProxy& proxy) {
-    // That of a body its caller moves already holds its whole move.
-    if (tick.solverBodies[proxy.body].invMass == 0.0f) return proxy.bounds;
-    const Move move = moveOf(tick, proxy.body);
-    AABB swept = proxy.bounds;
-    swept.expand(AABB{swept.min + move.by, swept.max + move.by});
-    const glm::vec3 turned(glm::length(move.turn) * tick.bodyFrames[proxy.body].reach);
-    return AABB{swept.min - turned, swept.max + turned};
+SweptProxy sweptOf(const Tick& tick, uint32_t proxy) {
+    const ColliderProxy& self = tick.proxies[proxy];
+    SweptProxy swept;
+    swept.bounds = self.bounds;
+    swept.proxy  = proxy;
+    // The bounds of a body that its caller moves already hold its whole move.
+    if (!isSolved(tick, self.body)) return swept;
+    const Move move = surfaceMoveOf(tick, self.body);
+    const glm::vec3 around(glm::length(move.turn) * tick.bodyFrames[self.body].reach);
+    swept.by     = move.by;
+    swept.bounds = {self.bounds.min + glm::min(move.by, 0.0f) - around, self.bounds.max + glm::max(move.by, 0.0f) + around};
+    return swept;
 }
 
-void sweepAlongAxis(const Tick& tick, const std::vector<uint32_t>& proxies, std::vector<SweptProxy>& swept) {
-    swept.clear();
-    for (const uint32_t proxy : proxies) swept.push_back({sweptBounds(tick, tick.proxies[proxy]), proxy});
-    std::sort(swept.begin(), swept.end(), [axis = tick.axis](const SweptProxy& a, const SweptProxy& b) {
-        return a.bounds.min[axis] < b.bounds.min[axis];
-    });
+// Whether one may cross the other: the bounds of the two meet while each goes its own straight way, and the step names such a pair. A trigger senses any body that is not Static. Without one, both must be bodies that contacts push: any other holds what comes to it.
+bool mayCross(const Tick& tick, const SweptProxy& a, const SweptProxy& b) {
+    if (!a.bounds.overlaps(b.bounds)) return false;
+    // Those of two that fly side by side overlap, but never meet.
+    const auto began = [](const SweptProxy& swept) {
+        return AABB{swept.bounds.min - glm::min(swept.by, 0.0f), swept.bounds.max - glm::max(swept.by, 0.0f)};
+    };
+    const glm::vec3 half = began(a).halfExtent();
+    const AABB around{began(b).min - half, began(b).max + half};
+    if (!rayMeetsBox(began(a).center(), 1.0f / (a.by - b.by), around.min, around.max, 1.0f)) return false;
+    const ColliderProxy& one   = tick.proxies[a.proxy];
+    const ColliderProxy& other = tick.proxies[b.proxy];
+    const bool loose = isIslandMember(tick, one.body) && isIslandMember(tick, other.body);
+    return (one.trigger || other.trigger || loose) && collides(tick, one, other);
 }
 
-// Calls @p meet with each of @p list and each of @p others that starts within it along @p axis, by which both are sorted.
-template <typename Meet>
-void eachStartingWithin(
-    const std::vector<SweptProxy>& list,
-    const std::vector<SweptProxy>& others,
-    int axis,
-    const Meet& meet
-) {
-    size_t first = 0;
-    for (const SweptProxy& one : list) {
-        while (first < others.size() && others[first].bounds.min[axis] < one.bounds.min[axis]) ++first;
-        for (size_t i = first; i < others.size() && others[i].bounds.min[axis] <= one.bounds.max[axis]; ++i) {
-            meet(one, others[i]);
-        }
+// Adds two bodies to Tick::touching when one crosses the other and the step has not named them yet.
+void nameCrossing(Tick& tick, const SweptProxy& a, const SweptProxy& b) {
+    if (!mayCross(tick, a, b)) return;
+
+    // The one that turns further is followed, as seenFrom is exact only for small turns of the other. One with triangles is followed last, as they have no core.
+    const auto rank = [&](const SweptProxy& swept) {
+        const ColliderProxy& proxy = tick.proxies[swept.proxy];
+        return std::make_tuple(proxy.hasTriangles, -glm::length(surfaceMoveOf(tick, proxy.body).turn), tick.ids[proxy.body]);
+    };
+    const bool followsA = rank(a) < rank(b);
+    const ColliderProxy& self  = tick.proxies[followsA ? a.proxy : b.proxy];
+    const ColliderProxy& other = tick.proxies[followsA ? b.proxy : a.proxy];
+
+    const bool first = tick.ids[self.body] < tick.ids[other.body];
+    Touch touch;
+    touch.a = first ? self.body : other.body;
+    touch.b = first ? other.body : self.body;
+    for (const Touch& named : tick.touching) {
+        if (named.a == touch.a && named.b == touch.b) return;
     }
+
+    const Passage passage = passageOf(tick, self, other);
+    if (!passage.met) return;
+    touch.point  = passage.point;
+    touch.normal = first ? passage.normal : -passage.normal;
+    const auto movedBack = [&](uint32_t body) { return passage.point - moveOf(tick, body).by * passage.share; };
+    touch.speed = closingSpeed(tick, touch.a, touch.b, movedBack(touch.a), movedBack(touch.b), touch.normal);
+    tick.touching.push_back(touch);
 }
 
 } // namespace
@@ -722,22 +773,28 @@ void holdFastBodies(Tick& tick, float dt) {
     tick.fast.clear();
     for (uint32_t k = 0; k < tick.ids.size(); ++k) {
         const SolverBody& solverBody = tick.solverBodies[k];
-        if (solverBody.invMass == 0.0f || tick.proxyOf[k] == NO_PROXY) continue;
+        const BodyFrame& frame = tick.bodyFrames[k];
+        const Body& placed = tick.bodies[k];
+        const bool solved = isSolved(tick, k);
+        const bool stands = frame.position == placed.position && frame.rotation == placed.rotation;
+        // The hold leaves what the solve did not move where it is, and only a trigger asks whether that crossed it.
+        if (!solved && (stands || !tick.hasTrigger)) continue;
+        if (tick.proxyOf[k] == NO_PROXY) continue;
         const ColliderProxy& self = tick.proxies[tick.proxyOf[k]];
 
-        const BodyFrame& frame = tick.bodyFrames[k];
+        const glm::vec3 pivot = pivotOf(tick, k);
         const Move move = moveOf(tick, k);
         bool fast = false;
         const glm::mat3 began = glm::mat3_cast(frame.rotation);
         const glm::mat3 ended = glm::mat3_cast(solverBody.rotation);
         for (uint32_t i = self.firstPart; i < self.firstPart + self.partCount; ++i) {
-            const Skeleton skeleton = skeletonOf(tick.parts[i], frame.model.center);
+            const Skeleton skeleton = skeletonOf(tick.parts[i], pivot);
             if (skeleton.core <= 0.0f) continue;
             const Advance advance = advanceOf(skeleton, move);
             const float travel    = glm::length(move.by) + advance.spun;
             fast = fast || travel > skeleton.core;
             const bool deep = depth[k] * CORE_SIZE > skeleton.core * (1.0f - CORE_SIZE);
-            if (self.trigger || (!deep && travel + carriedMost <= skeleton.core)) continue;
+            if (!solved || self.trigger || (!deep && travel + carriedMost <= skeleton.core)) continue;
 
             AABB swept = AABB::empty();
             for (int corner = 0; corner < 8; ++corner) {
@@ -858,59 +915,38 @@ void holdFastBodies(Tick& tick, float dt) {
 void listCrossings(Tick& tick) {
     VKM_PHYSICS_ZONE("Physics/Crossings");
 
-    if (tick.fast.empty() || tick.triggers.empty()) return;
+    if (tick.fast.empty()) return;
 
-    std::vector<uint64_t>& sensed = tick.sensed;
-    sensed.clear();
-    for (const StepPair& pair : tick.contacts.pairs) {
-        if (pair.touched && pair.manifoldCount == 0) sensed.push_back(pair.key);
-    }
-    std::sort(sensed.begin(), sensed.end());
-
-    // A trigger senses any body, and any other body is sensed only by a trigger.
-    const auto isTrigger = [&](uint32_t proxy) { return tick.proxies[proxy].trigger; };
-    const bool fastTrigger = std::any_of(tick.fast.begin(), tick.fast.end(), isTrigger);
-    sweepAlongAxis(tick, tick.fast, tick.sweptFast);
-    sweepAlongAxis(tick, fastTrigger ? tick.sorted : tick.triggers, tick.sweptOthers);
-
-    std::vector<Crossing>& crossings = tick.crossings;
-    crossings.clear();
-    const auto idOf = [&](uint32_t proxy) { return tick.ids[tick.proxies[proxy].body]; };
-    const auto consider = [&](const SweptProxy& fast, const SweptProxy& other) {
-        if (fast.proxy == other.proxy || !(isTrigger(fast.proxy) || isTrigger(other.proxy))) return;
-        if (!fast.bounds.overlaps(other.bounds)) return;
-        if (!collides(tick, tick.proxies[fast.proxy], tick.proxies[other.proxy])) return;
-        const uint64_t key = pairKey(
-            std::min(idOf(fast.proxy), idOf(other.proxy)),
-            std::max(idOf(fast.proxy), idOf(other.proxy))
-        );
-        if (!std::binary_search(sensed.begin(), sensed.end(), key)) crossings.push_back({key, fast.proxy, other.proxy});
-    };
-    // Two that overlap are found from the one that starts first, or from both when they start together.
-    eachStartingWithin(tick.sweptFast, tick.sweptOthers, tick.axis, consider);
-    eachStartingWithin(tick.sweptOthers, tick.sweptFast, tick.axis, [&](const SweptProxy& other, const SweptProxy& fast) {
-        consider(fast, other);
+    const int axis = tick.axis;
+    std::vector<SweptProxy>& swept = tick.swept;
+    swept.clear();
+    for (const uint32_t proxy : tick.fast) swept.push_back(sweptOf(tick, proxy));
+    std::sort(swept.begin(), swept.end(), [&](const SweptProxy& a, const SweptProxy& b) {
+        return a.bounds.min[axis] < b.bounds.min[axis];
     });
 
-    // By id, so that the order of the bodies changes nothing. Two that are both fast are found from each of them. The one that turns further comes first and is followed, as seenFrom is exact only for small turns of the other.
-    const auto stillOf = [&](uint32_t proxy) { return -glm::length(tick.solverBodies[tick.proxies[proxy].body].turn); };
-    std::sort(crossings.begin(), crossings.end(), [&](const Crossing& a, const Crossing& b) {
-        return std::make_tuple(a.key, stillOf(a.self), idOf(a.self)) < std::make_tuple(b.key, stillOf(b.self), idOf(b.self));
-    });
-    for (size_t i = 0; i < crossings.size(); ++i) {
-        const Crossing& crossing = crossings[i];
-        if (i > 0 && crossings[i - 1].key == crossing.key) continue;
-        const Passage passage = passageOf(tick, tick.proxies[crossing.self], tick.proxies[crossing.other]);
-        if (!passage.met) continue;
-        const bool first = idOf(crossing.self) < idOf(crossing.other);
-        Touch touch;
-        touch.a      = tick.proxies[first ? crossing.self : crossing.other].body;
-        touch.b      = tick.proxies[first ? crossing.other : crossing.self].body;
-        touch.point  = passage.point;
-        touch.normal = first ? passage.normal : -passage.normal;
-        touch.speed  = closingSpeed(tick, touch.a, touch.b, touch.point, touch.normal);
-        tick.touching.push_back(touch);
+    const size_t touched = tick.touching.size();
+    for (size_t i = 0; i < swept.size(); ++i) {
+        for (size_t j = i + 1; j < swept.size() && swept[j].bounds.min[axis] <= swept[i].bounds.max[axis]; ++j) {
+            nameCrossing(tick, swept[i], swept[j]);
+        }
     }
+    for (uint32_t proxy = 0; proxy < tick.proxies.size(); ++proxy) {
+        const ColliderProxy& self = tick.proxies[proxy];
+        // Nothing crosses a level, which can be most of the world.
+        if ((self.fixed && !self.trigger) || std::binary_search(tick.fast.begin(), tick.fast.end(), proxy)) continue;
+        const SweptProxy slow = sweptOf(tick, proxy);
+        for (const SweptProxy& fast : swept) {
+            if (fast.bounds.min[axis] > slow.bounds.max[axis]) break;
+            if (fast.bounds.max[axis] >= slow.bounds.min[axis]) nameCrossing(tick, fast, slow);
+        }
+    }
+
+    // By id, so that the order of the bodies changes nothing.
+    const auto keyOf = [&](const Touch& touch) { return pairKey(tick.ids[touch.a], tick.ids[touch.b]); };
+    std::sort(tick.touching.begin() + touched, tick.touching.end(), [&](const Touch& a, const Touch& b) {
+        return keyOf(a) < keyOf(b);
+    });
 }
 
 } // namespace Vkm::Physics

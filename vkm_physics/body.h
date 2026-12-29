@@ -49,7 +49,7 @@ struct Body {
 
     uint32_t firstPart = 0;      ///< In: an index into the step's parts
     uint32_t partCount = 0;
-    bool     trigger   = false;  ///< In: it senses what overlaps it and the fast body that crosses it, but not a Static body, and pushes nothing
+    bool     trigger   = false;  ///< In: it senses what overlaps it or crosses it within the step, but not a Static body, and pushes nothing
     bool     collides  = true;   ///< In: false if it touches nothing. Its parts still decide how its mass lies
 
     glm::vec3 position        = {0.0f, 0.0f, 0.0f};        ///< In and out: its origin in the world, within MAX_EXTENT (part.h)

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <random>
 #include <thread>
@@ -30,8 +31,6 @@ using Vkm::Test::inChild;
 using Vkm::Test::skip;
 
 namespace {
-
-constexpr uint32_t MOVER_ID = 1000;
 
 void busyWorld(World& world) {
     // A world that keeps every stage of a step busy: boxes, capsules and balls fall onto a floor and a ramp of triangles, a chain hangs, and a kinematic paddle sweeps through.
@@ -76,44 +75,51 @@ void busyWorld(World& world) {
     }
 
     Body paddle;
-    paddle.id             = MOVER_ID;
+    paddle.id             = 1000;
     paddle.motion         = Motion::Kinematic;
     paddle.position       = glm::vec3(-4.0f, 0.6f, 0.0f);
     paddle.linearVelocity = glm::vec3(1.5f, 0.0f, 0.0f);
     world.add(paddle, {boxPart(glm::vec3(0.2f, 0.5f, 3.0f))});
 }
 
-struct Shared {
-    uint32_t lift  = 0;
-    uint32_t left  = 0;  ///< The bottom box of the stack on that side.
-    uint32_t right = 0;
-};
-
-Shared sharedWorld(World& world) {
+uint32_t sharedLift(World& world) {
     // Two stacks stand on one rising kinematic lift, and a ball bounces on each: two islands that share the lift in every step.
-    world.floor();
-    Shared shared;
     Body lift;
-    lift.id             = MOVER_ID;
     lift.motion         = Motion::Kinematic;
-    lift.position       = glm::vec3(0.0f, 0.25f, 0.0f);
+    lift.position       = glm::vec3(0.0f, 0.25f, 20.0f);
     lift.linearVelocity = glm::vec3(0.0f, 0.5f, 0.0f);
-    shared.lift = world.add(lift, {boxPart(glm::vec3(4.0f, 0.25f, 1.0f))});
+    const uint32_t index = world.add(lift, {boxPart(glm::vec3(4.0f, 0.25f, 1.0f))});
     for (const float side : {-2.5f, 2.5f}) {
-        const uint32_t bottom = world.box(glm::vec3(side, 1.0f, 0.0f), glm::vec3(0.45f));
-        (side < 0.0f ? shared.left : shared.right) = bottom;
-        for (int level = 1; level < 3; ++level) world.box(glm::vec3(side, 1.0f + level * 0.95f, 0.0f), glm::vec3(0.45f));
-        const uint32_t ball = world.capsule(glm::vec3(side, 5.0f, 0.0f), 0.3f, 0.0f);
+        for (int level = 0; level < 3; ++level) world.box(glm::vec3(side, 1.0f + level * 0.95f, 20.0f), glm::vec3(0.45f));
+        const uint32_t ball = world.capsule(glm::vec3(side, 5.0f, 20.0f), 0.3f, 0.0f);
         world[ball].restitution = 0.9f;
     }
-    return shared;
+    return index;
+}
+
+void pinnedBoxes(World& world) {
+    // The pins of a box have only their own ids to be told apart by.
+    for (const float x : {0.0f, 5.0f}) {
+        const uint32_t box = world.box(glm::vec3(x, 20.0f, 9.0f));
+        world[box].canSleep        = false;
+        world[box].angularVelocity = glm::vec3(1.0f, 2.0f, 3.0f);
+        for (uint32_t id = 0; id < 24; ++id) {
+            const float at = static_cast<float>(id);
+            Joint pin;
+            pin.id            = id;
+            pin.bodyA         = box;
+            pin.anchor        = 0.4f * glm::vec3(std::cos(at * 0.7f), std::sin(at * 1.3f), std::cos(at * 2.1f));
+            pin.fixedPosition = world[box].position + pin.anchor;
+            world.joints.push_back(pin);
+        }
+    }
 }
 
 size_t run(World& world, int count, Workers& workers) {
     size_t most = 0;
     for (int i = 0; i < count; ++i) {
         for (Body& body : world.bodies) {
-            if (body.id == MOVER_ID) body.position += body.linearVelocity * world.params.dt;
+            if (body.motion == Motion::Kinematic) body.position += body.linearVelocity * world.params.dt;
         }
         world.step(1, workers);
         most = std::max(most, world.stepper.touching().size());
@@ -138,8 +144,7 @@ void reorder(World& world, uint32_t seed) {
         joint.bodyA = placeOf[joint.bodyA];
         if (joint.bodyB != NO_BODY) joint.bodyB = placeOf[joint.bodyB];
     }
-    // The joints are reversed as well.
-    std::reverse(world.joints.begin(), world.joints.end());
+    for (size_t i = world.joints.size(); i > 1; --i) std::swap(world.joints[i - 1], world.joints[random() % i]);
 }
 
 #if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
@@ -163,7 +168,7 @@ void restingWorld(World& world) {
 
 TEST("a busy world ends at the same recorded bits in every build") {
     // A recorded result. A change that moves where a step lands records it again and says so in its commit (CONTRIBUTING.md).
-    constexpr uint64_t LANDS = 0xc0692747069a8891;
+    constexpr uint64_t LANDS = 0x3c1296f7d43bdb40;
     World world;
     busyWorld(world);
     run(world, 300, world.serial);
@@ -173,8 +178,10 @@ TEST("a busy world ends at the same recorded bits in every build") {
 TEST("the order in which bodies and joints are handed in does not change the result by a bit") {
     World inOrder;
     World shuffled;
-    busyWorld(inOrder);
-    busyWorld(shuffled);
+    for (World* world : {&inOrder, &shuffled}) {
+        busyWorld(*world);
+        pinnedBoxes(*world);
+    }
     reorder(shuffled, 7);
     run(inOrder, 200, inOrder.serial);
     run(shuffled, 200, shuffled.serial);
@@ -186,8 +193,37 @@ TEST("the order in which bodies and joints are handed in does not change the res
     CHECK(fingerprint(inOrder.bodies, {}) == fingerprint(shuffled.bodies, {}));
 }
 
-TEST("a fast body lands on the seam of two tiles at the same bits in whatever order the tiles are handed in") {
-    // The two begin at the same place along the axis that the step sorts them by, so only their ids set them apart.
+TEST("a fast body lands on two others at the same bits in whatever order the two are handed in") {
+    const auto checkSwapped = [](World& world) {
+        World swapped;
+        swapped.bodies = world.bodies;
+        swapped.parts  = world.parts;
+        swapped.params = world.params;
+        std::swap(swapped.bodies[0], swapped.bodies[1]);
+        world.step(5);
+        swapped.step(5);
+        CHECK(fingerprint(world.bodies) == fingerprint(swapped.bodies));
+    };
+
+    // A box, and a small tilted triangle behind it. A ball flies at both.
+    World walled;
+    walled.params.gravity = glm::vec3(0.0f);
+    Body wall;
+    wall.motion   = Motion::Static;
+    wall.position = glm::vec3(0.35f, 0.0f, 0.0f);
+    walled.add(wall, {boxPart(glm::vec3(0.05f, 1.0f, 1.0f))});
+    walled.meshes.emplace_back(std::vector<glm::vec3>{{0.48f, -0.0035f, -0.02f}, {0.52f, 0.0035f, -0.02f}, {0.5f, 0.0f, 0.02f}});
+    Body behind;
+    behind.motion = Motion::Static;
+    Part triangle;
+    triangle.shape = Shape::Triangles;
+    triangle.mesh  = &walled.meshes.back();
+    walled.add(behind, {triangle});
+    const uint32_t ball = walled.capsule(glm::vec3(0.0f), 0.05f, 0.0f);
+    walled[ball].linearVelocity = glm::vec3(60.0f, 0.0f, 0.0f);
+    checkSwapped(walled);
+
+    // Two tiles begin at the same place along the axis that the step sorts them by, so only their ids set them apart.
     std::mt19937 random(1);
     const auto between = [&](float low, float high) { return low + (high - low) * static_cast<float>(random() % 10001) * 1e-4f; };
     for (int thrown = 0; thrown < 300; ++thrown) {
@@ -208,14 +244,7 @@ TEST("a fast body lands on the seam of two tiles at the same bits in whatever or
         // It reaches the seam within the first step.
         body.position = -body.linearVelocity * (between(0.2f, 0.9f) * world.params.dt);
         world.add(body, {shapes[thrown % 3]});
-
-        World swapped;
-        swapped.bodies = world.bodies;
-        swapped.parts  = world.parts;
-        std::swap(swapped.bodies[0], swapped.bodies[1]);
-        world.step(5);
-        swapped.step(5);
-        CHECK(fingerprint(world.bodies) == fingerprint(swapped.bodies));
+        checkSwapped(world);
     }
 }
 
@@ -223,12 +252,14 @@ TEST("a step on several threads gives the same result as on one, to the bit") {
     World           serial;
     World           threaded;
     ShuffledWorkers shuffled(3);
-    busyWorld(serial);
-    busyWorld(threaded);
+    for (World* world : {&serial, &threaded}) busyWorld(*world);
+    const uint32_t lift = sharedLift(serial);
+    sharedLift(threaded);
     run(serial, 200, serial.serial);
     const size_t most = run(threaded, 200, shuffled);
     // More pairs than two chunks of the narrowphase hold, so that several threads have work.
     CHECK(most > 2 * NARROWPHASE_CHUNK_PAIRS);
+    CHECK(std::count_if(serial.stepper.touching().begin(), serial.stepper.touching().end(), [&](const Touch& touch) { return touch.a == lift || touch.b == lift; }) == 2);
     CHECK(fingerprint(serial.bodies, serial.joints) == fingerprint(threaded.bodies, threaded.joints));
     // And so does what the step hands out.
     const std::vector<ContactManifold>& one  = serial.stepper.manifolds();
@@ -237,23 +268,6 @@ TEST("a step on several threads gives the same result as on one, to the bit") {
     CHECK(std::memcmp(one.data(), many.data(), one.size() * sizeof(ContactManifold)) == 0);
     REQUIRE(serial.stepper.touching().size() == threaded.stepper.touching().size());
     CHECK(std::memcmp(serial.stepper.touching().data(), threaded.stepper.touching().data(), serial.stepper.touching().size() * sizeof(Touch)) == 0);
-}
-
-TEST("islands that share a kinematic body give the same result on any threads, to the bit") {
-    // Each island moves the lift in a copy of its own. One that saw another's would see it a step ahead.
-    World        serial;
-    const Shared shared = sharedWorld(serial);
-    run(serial, 30, serial.serial);
-    CHECK(touches(serial, shared.lift, shared.left));
-    CHECK(touches(serial, shared.lift, shared.right));
-    run(serial, 90, serial.serial);
-    for (const uint32_t seed : {1u, 2u, 3u, 4u}) {
-        World           threaded;
-        ShuffledWorkers shuffled(seed);
-        sharedWorld(threaded);
-        run(threaded, 120, shuffled);
-        CHECK(fingerprint(serial.bodies) == fingerprint(threaded.bodies));
-    }
 }
 
 TEST("the compiler does not fuse a multiply and an add in a program that links the library") {
@@ -400,7 +414,7 @@ TEST("a step marks a body as held when a contact or a joint holds it, and not ot
     CHECK(world[resting].held);
 }
 
-TEST("after forget() a step is the one that a new Stepper would take") {
+TEST("after forget(), or a step without bodies, a step is the one that a new Stepper would take") {
     // Bodies at rest, and a chain that hangs from a fixed point with a heavy end, whose joints start each step from the impulses of the last one.
     const auto build = [](World& world) {
         restingWorld(world);
@@ -420,26 +434,31 @@ TEST("after forget() a step is the one that a new Stepper would take") {
         }
         world.step(10);
     };
-    World forgot;
-    build(forgot);
-    World kept;
-    build(kept);
-    World fresh;
-    fresh.bodies = forgot.bodies;
-    fresh.parts  = forgot.parts;
-    fresh.joints = forgot.joints;
+    for (const bool emptied : {false, true}) {
+        std::printf("  after %s\n", emptied ? "a step without bodies" : "forget()");
+        World forgot;
+        build(forgot);
+        World kept;
+        build(kept);
+        World fresh;
+        fresh.bodies = forgot.bodies;
+        fresh.parts  = forgot.parts;
+        fresh.joints = forgot.joints;
 
-    REQUIRE(!forgot.stepper.manifolds().empty());
-    REQUIRE(!forgot.stepper.touching().empty());
-    forgot.stepper.forget();
-    CHECK(forgot.stepper.manifolds().empty());
-    CHECK(forgot.stepper.touching().empty());
-    forgot.step();
-    kept.step();
-    fresh.step();
-    CHECK(fingerprint(forgot.bodies) == fingerprint(fresh.bodies));
-    // With what the last step left, the same step ends elsewhere, so what is forgotten does matter.
-    CHECK(fingerprint(kept.bodies) != fingerprint(fresh.bodies));
+        REQUIRE(!forgot.stepper.manifolds().empty());
+        REQUIRE(!forgot.stepper.touching().empty());
+        World none;
+        if (emptied) forgot.stepper.step(none.bodies, none.parts, none.joints, none.params, none.serial);
+        else forgot.stepper.forget();
+        CHECK(forgot.stepper.manifolds().empty());
+        CHECK(forgot.stepper.touching().empty());
+        forgot.step();
+        kept.step();
+        fresh.step();
+        CHECK(fingerprint(forgot.bodies) == fingerprint(fresh.bodies));
+        // With what the last step left, the same step ends elsewhere, so what is forgotten does matter.
+        CHECK(fingerprint(kept.bodies) != fingerprint(fresh.bodies));
+    }
 }
 
 TEST("a light body that takes over the id of a heavy one is not thrown by its old contacts") {
@@ -466,42 +485,33 @@ TEST("a light body that takes over the id of a heavy one is not thrown by its ol
     CHECK(tiltDegrees(world[heavy]) < 0.5f);
 }
 
-TEST("a step without bodies runs, and forgets what the step before it kept") {
-    World emptied;
-    restingWorld(emptied);
-    REQUIRE(!emptied.stepper.manifolds().empty());
-    const auto bodies = emptied.bodies;
-    const auto parts  = emptied.parts;
-    emptied.bodies.clear();
-    emptied.parts.clear();
-    emptied.step();
-    CHECK(emptied.stepper.manifolds().empty());
-    CHECK(emptied.stepper.touching().empty());
-
-    // With the same bodies again, it takes the step that a new Stepper takes.
-    World fresh;
-    fresh.bodies = emptied.bodies = bodies;
-    fresh.parts  = emptied.parts  = parts;
-    emptied.step();
-    fresh.step();
-    CHECK(fingerprint(emptied.bodies) == fingerprint(fresh.bodies));
-}
-
-TEST("a step asserts on a body, a joint or a parameter that breaks its rules") {
+TEST("a step or a coast asserts on a body, a joint or a number that breaks its rules") {
     if (!Vkm::Log::ASSERTS) skip("the library's asserts are off in this build (VKM_LOG_ASSERTS)");
 
-    // One case at each place the step asserts. What unfit refuses is checked below, without asserts.
-    const auto stepped = [](auto&& spoil) {
+    // One case at each place that asserts. What unfit refuses is checked below, without asserts.
+    const auto ended = [](auto&& act) {
         return inChild([&] {
             World world;
             world.floor();
             world.box(glm::vec3(0.0f, 0.5f, 0.0f));
             world.box(glm::vec3(2.0f, 0.5f, 0.0f));
+            act(world);
+        });
+    };
+    const auto stepped = [&](auto&& spoil) {
+        return ended([&](World& world) {
             spoil(world);
             world.step();
         });
     };
-    CHECK(stepped([](World&) {}) == Ended::Returned);
+    const auto coast = [&](float steps, auto&& spoil) {
+        return ended([&](World& world) {
+            spoil(world);
+            coasted(world[1], world.parts, world.params, steps);
+        });
+    };
+    const auto fit = [](World&) {};
+    CHECK(stepped(fit) == Ended::Returned);
     CHECK(stepped([](World& world) { world[1].position.y = std::nanf(""); }) == Ended::Stopped);
     CHECK(stepped([](World& world) { world[2].id = world[1].id; }) == Ended::Stopped);
     CHECK(stepped([](World& world) {
@@ -531,7 +541,17 @@ TEST("a step asserts on a body, a joint or a parameter that breaks its rules") {
           })
           == Ended::Stopped);
     CHECK(stepped([](World& world) { world.params.dt = 0.0f; }) == Ended::Stopped);
+
+    CHECK(coast(0.0f, fit) == Ended::Returned);
+    CHECK(coast(15.5f, fit) == Ended::Returned);
+    CHECK(coast(-1e-6f, fit) == Ended::Stopped);
+    CHECK(coast(0x1p23f, fit) == Ended::Stopped);
+    CHECK(coast(INFINITY, fit) == Ended::Stopped);
+    CHECK(coast(std::nanf(""), fit) == Ended::Stopped);
+    CHECK(coast(0.5f, [](World& world) { world.params.dt = 0.0f; }) == Ended::Stopped);
+    CHECK(coast(0.5f, [](World& world) { world[1].mass = 0.0f; }) == Ended::Stopped);
 }
+
 TEST("with asserts off, a step lets go of a joint whose mass is lost to rounding and logs why") {
     if (Vkm::Log::ASSERTS) skip("the library's asserts are on in this build (VKM_LOG_ASSERTS)");
 
@@ -723,8 +743,8 @@ TEST("unfit gives the reason why a step cannot take a body, a joint or its param
               body.motion         = Motion::Static;
               body.linearVelocity = glm::vec3(MAX_SPEED * 2.0f);
           }) == Unfit::None);
-    // Gravity times gravityScale, up or down. For bodies that are not Dynamic the pull is not read.
-    world.params.gravity = glm::vec3(0.0f, -MAX_ACCELERATION, 0.0f);
+    // Gravity times gravityScale, up or down, is at most 30 m/s^2. For bodies that are not Dynamic the pull is not read.
+    world.params.gravity = glm::vec3(0.0f, -30.0f, 0.0f);
     CHECK(refused([](Body& body) { body.gravityScale = 1.0f; }) == Unfit::None);
     CHECK(refused([](Body& body) { body.gravityScale = 1.001f; }) == Unfit::PulledTooHard);
     CHECK(refused([](Body& body) { body.gravityScale = -1.001f; }) == Unfit::PulledTooHard);

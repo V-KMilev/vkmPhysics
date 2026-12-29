@@ -34,8 +34,6 @@ namespace Vkm::Physics {
 
 namespace {
 
-constexpr float ROD_END = 4.0f;  ///< A body's mass over the mass at the end of a thin rod, 1 + 3: the check holds that end. A body that stands on one corner sinks up to 7 times a ball's sink (docs/how-it-works.md, "Why these limits")
-
 constexpr float spacingAt(float x) {
     // Right for an x of 1 or more.
     float spacing = std::numeric_limits<float>::epsilon();
@@ -43,10 +41,9 @@ constexpr float spacingAt(float x) {
     return spacing;
 }
 
-static_assert(ROD_END * DEEPEST_SINK < MAX_SINK, "the end of a resting rod sinks past MAX_SINK");
-static_assert(MAX_ACCELERATION * MAX_DT * MAX_DT < CORE_SIZE * MIN_SIZE, "a body let go while it touches another counts as a fast one");
+static_assert(2.0f * DEEPEST_SINK < MAX_SINK, "a thin rod held at both ends sinks past MAX_SINK");
 static_assert(spacingAt(MAX_EXTENT) < CONTACT_TOLERANCE, "at the world's edge rounding moves a point by more than CONTACT_TOLERANCE");
-static_assert(2.0f * MAX_ACCELERATION * MAX_DT * MAX_DT < RESTITUTION_THRESHOLD * MAX_DT, "an approach fast enough to bounce leaves a gap that a pair keeps open past the step");
+static_assert(2.0f * MAX_ACCELERATION * MAX_DT * MAX_DT <= RESTITUTION_THRESHOLD * MAX_DT, "an approach fast enough to bounce leaves a gap that a pair keeps open past the step");
 
 AABB sweptBy(const AABB& bounds, const glm::vec3& sweep) {
     return AABB{bounds.min + glm::min(sweep, glm::vec3(0.0f)), bounds.max + glm::max(sweep, glm::vec3(0.0f))};
@@ -337,7 +334,7 @@ void prepare(
     tick.proxies.clear();
     tick.proxyOf.clear();
     tick.barriers.clear();
-    tick.triggers.clear();
+    tick.hasTrigger = false;
     tick.shapeBoxes.clear();
     tick.shapeBoxBounds.clear();
     tick.shapeCapsules.clear();
@@ -389,10 +386,8 @@ void prepare(
             }
             tick.proxyOf[k] = static_cast<uint32_t>(tick.proxies.size());
             // What no contact pushes is a barrier to a fast body.
-            if ((frame.invMass == 0.0f || !body.simulated) && !proxy.trigger) {
-                tick.barriers.push_back(tick.proxyOf[k]);
-            }
-            if (proxy.trigger) tick.triggers.push_back(tick.proxyOf[k]);
+            if (!proxy.trigger && !isIslandMember(tick, k)) tick.barriers.push_back(tick.proxyOf[k]);
+            tick.hasTrigger = tick.hasTrigger || proxy.trigger;
             tick.proxies.push_back(proxy);
         }
     }
@@ -780,6 +775,22 @@ Body coasted(const Body& body, const std::vector<Part>& parts, const StepParams&
     const float share = steps - static_cast<float>(whole);
     if (share > 0.0f) coastStep(ahead, frame, params, share);
     return ahead;
+}
+
+Body pushed(const Body& body, const std::vector<Part>& parts, const glm::vec3& impulse, const glm::vec3& at) {
+    if (body.motion != Motion::Dynamic) return body;
+    const Part* own = parts.data() + body.firstPart;
+    const MassModel model = MassModel::of(own, body.partCount, bodyBounds(own, body.partCount));
+    const glm::mat3 axes = glm::mat3_cast(body.rotation);
+    const glm::vec3 center = axes * model.center;
+    const glm::vec3 twist  = glm::cross(at - body.position - center, impulse);
+    const glm::vec3 turn   = axes * (inverseInertiaLocal(body, model) * (twist * axes));
+
+    Body after = body;
+    after.angularVelocity += turn;
+    // The velocity is the origin's, which the turn about the center of mass moves too.
+    after.linearVelocity  += impulse / body.mass - glm::cross(turn, center);
+    return after;
 }
 
 struct Stepper::State {

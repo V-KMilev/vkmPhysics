@@ -2,27 +2,21 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
-#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "vkm_log/assert.h"
-
 #include "vkm_physics/geometry/rotation.h"
 
 #include "vkm_test/check.h"
-#include "vkm_test/scratch.h"
 #include "world.h"
 
 using namespace Vkm::Physics;
 using namespace Vkm::PhysicsTest;
-using Vkm::Test::Ended;
-using Vkm::Test::inChild;
-using Vkm::Test::skip;
 
 namespace {
 
@@ -51,7 +45,7 @@ float spacingAt(float value) {
 
 } // namespace
 
-TEST("coasted over whole steps lands exactly where those steps take a body that nothing touches") {
+TEST("a body coasted over whole steps, or over none, lands exactly where the steps take it") {
     const glm::vec3 off(0.7f, -0.4f, 1.1f);
     Body spun;
     spun.rotation        = glm::normalize(glm::quat(0.9f, 0.1f, -0.3f, 0.2f));
@@ -63,6 +57,7 @@ TEST("coasted over whole steps lands exactly where those steps take a body that 
     Body fast      = spun;
     Body frozen    = spun;
     Body launched  = spun;
+    Body asleep    = spun;
     Body edge      = spun;
     Body fixed     = spun;
     Body kinematic = spun;
@@ -71,9 +66,13 @@ TEST("coasted over whole steps lands exactly where those steps take a body that 
     fast.angularVelocity  = glm::vec3(0.0f, 0.0f, 3.0f * MAX_TURN / MAX_DT);
     frozen.freezeRotation = true;
     launched.sleeping     = true;
+    asleep.sleeping       = true;
     fixed.motion          = Motion::Static;
     kinematic.motion      = Motion::Kinematic;
     remote.simulated      = false;
+
+    asleep.linearVelocity  = glm::vec3(0.0f);
+    asleep.angularVelocity = glm::vec3(0.0f);
 
     // Near the edge of the world, fast, and under almost the strongest pull, yet inside the domain through all the steps of a 4 Hz tick.
     edge.position        = glm::vec3(990.0f, -990.0f, 990.0f);
@@ -82,20 +81,26 @@ TEST("coasted over whole steps lands exactly where those steps take a body that 
     edge.gravityScale    = 2.0f;
 
     const Part box = boxPart(glm::vec3(0.3f, 0.1f, 0.5f), off);
-    const std::vector<std::pair<Body, std::vector<Part>>> cases = {
-        {spun, {box}},
-        {spun, {boxPart(glm::vec3(0.2f), off), capsulePart(0.1f, 0.4f, -off)}},
-        {spun, {capsulePart(0.1f, 0.6f, off)}},
-        {spun, {capsulePart(0.3f, 0.0f, off)}},
-        {fast, {box}},
-        {frozen, {box}},
-        {launched, {box}},
-        {edge, {box}},
-        {fixed, {box}},
-        {kinematic, {box}},
-        {remote, {box}},
+    struct Row {
+        const char*       name;
+        Body              body;
+        std::vector<Part> own;
     };
-    for (const auto& [handed, own] : cases) {
+    const Row rows[] = {
+        {"a box",                               spun,      {box}},
+        {"two parts",                           spun,      {boxPart(glm::vec3(0.2f), off), capsulePart(0.1f, 0.4f, -off)}},
+        {"a capsule",                           spun,      {capsulePart(0.1f, 0.6f, off)}},
+        {"a ball",                              spun,      {capsulePart(0.3f, 0.0f, off)}},
+        {"spinning faster than MAX_TURN",       fast,      {box}},
+        {"with freezeRotation",                 frozen,    {box}},
+        {"asleep and handed a velocity",        launched,  {box}},
+        {"fast, near the edge of the world",    edge,      {box}},
+        {"static",                              fixed,     {box}},
+        {"kinematic",                           kinematic, {box}},
+        {"not simulated",                       remote,    {box}},
+    };
+    for (const auto& [name, handed, own] : rows) {
+        std::printf("  %s\n", name);
         for (const Rate& rate : RATES) {
             for (const bool held : {false, true}) {
                 StepParams pulled;
@@ -109,12 +114,21 @@ TEST("coasted over whole steps lands exactly where those steps take a body that 
                 Body body = handed;
                 body.held = held;
                 const uint32_t index = world.add(body, own);
-                const Body ahead     = coasted(world[index], world.parts, pulled, static_cast<float>(rate.steps));
+                const Body same = coasted(world[index], world.parts, pulled, 0.0f);
+                CHECK(sameMotion(same, body));
+                CHECK(same.sleeping == body.sleeping);
+                const Body ahead = coasted(world[index], world.parts, pulled, static_cast<float>(rate.steps));
                 world.step(rate.steps);
                 CHECK(sameMotion(ahead, world[index]));
+                CHECK(ahead.sleeping == world[index].sleeping);
             }
         }
     }
+
+    // Nothing holds it, so a step would wake it.
+    World world;
+    const uint32_t index = world.add(asleep, {box});
+    CHECK(sameMotion(coasted(world[index], world.parts, world.params, 1.5f), asleep));
 }
 
 TEST("coasted over part of a step lands where a step of that shorter time would, and turns a body about its center of mass") {
@@ -205,7 +219,7 @@ TEST("coasted over part of a step lands where a step of that shorter time would,
     CHECK_NEAR(glm::length(whole.position - (swung.position + swung.linearVelocity * dt)), 0.0487f, 1e-4f);
 }
 
-TEST("a body that a contact or a joint holds never sinks when it is coasted") {
+TEST("a coasted body never sinks while something holds it, and falls once nothing does") {
     for (const Rate& rate : RATES) {
         World world;
         world.params.dt       = rate.dt;
@@ -236,20 +250,8 @@ TEST("a body that a contact or a joint holds never sinks when it is coasted") {
                 CHECK(drawn.position.y >= least - spacingAt(least));
             }
         }
-    }
-}
 
-TEST("a body that leaves the ground counts as held for that one step and falls freely from the next") {
-    for (const Rate& rate : RATES) {
-        World world;
-        world.params.dt       = rate.dt;
-        world.params.subSteps = rate.subSteps;
-        world.floor();
-        const uint32_t box  = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-        world[box].canSleep = false;
-        world.step(static_cast<int>(0.5f / rate.dt));
-        CHECK(world[box].held);
-
+        // The step in which it leaves the ground still counts as held.
         world[box].linearVelocity.y = 3.0f;
         world.step();
         CHECK(world[box].held);
@@ -284,56 +286,4 @@ TEST("coasted ends at the step that takes the body out of the domain") {
         CHECK(steps < 15);
         for (const float ahead : {15.0f, 14.5f}) CHECK(sameMotion(coasted(start, world.parts, world.params, ahead), world[index]));
     }
-}
-
-TEST("coasted returns a body unchanged over no time and while it sleeps") {
-    World world;
-    Body body;
-    body.position        = glm::vec3(0.1f, 0.2f, 0.3f);
-    body.linearVelocity  = glm::vec3(1.0f, 2.0f, 3.0f);
-    body.angularVelocity = glm::vec3(0.0f, 2.0f, 0.0f);
-    body.sleepTimer      = 0.25f;
-    const uint32_t index = world.add(body, {boxPart(glm::vec3(0.5f), glm::vec3(100.37f, 0.0f, 0.0f))});
-    CHECK(sameMotion(coasted(world[index], world.parts, world.params, 0.0f), world[index]));
-    const Body awake = coasted(world[index], world.parts, world.params, 0.5f);
-    CHECK(!sameMotion(awake, world[index]));
-    CHECK(awake.sleepTimer == 0.25f);
-
-    world[index].sleeping = true;
-    const Body still = coasted(world[index], world.parts, world.params, 0.0f);
-    CHECK(still.sleeping);
-    CHECK(still.sleepTimer == 0.25f);
-    const Body woken = coasted(world[index], world.parts, world.params, 0.5f);
-    CHECK(sameMotion(woken, awake));
-    CHECK(!woken.sleeping);
-    CHECK(woken.sleepTimer == 0.0f);
-
-    world[index].linearVelocity  = glm::vec3(0.0f);
-    world[index].angularVelocity = glm::vec3(0.0f);
-    const Body asleep = coasted(world[index], world.parts, world.params, 0.5f);
-    CHECK(sameMotion(asleep, world[index]));
-    CHECK(asleep.sleeping);
-}
-
-TEST("coasted asserts on a body, a step or a number of steps that breaks its rules") {
-    if (!Vkm::Log::ASSERTS) skip("the library's asserts are off in this build (VKM_LOG_ASSERTS)");
-
-    const auto coast = [](float steps, auto&& spoil) {
-        return inChild([&] {
-            World world;
-            const uint32_t index = world.box(glm::vec3(0.0f, 2.0f, 0.0f));
-            spoil(world);
-            coasted(world[index], world.parts, world.params, steps);
-        });
-    };
-    const auto fit = [](World&) {};
-    CHECK(coast(0.0f, fit) == Ended::Returned);
-    CHECK(coast(1.0f, fit) == Ended::Returned);
-    CHECK(coast(15.5f, fit) == Ended::Returned);
-    CHECK(coast(-1e-6f, fit) == Ended::Stopped);
-    CHECK(coast(0x1p23f, fit) == Ended::Stopped);
-    CHECK(coast(std::numeric_limits<float>::infinity(), fit) == Ended::Stopped);
-    CHECK(coast(std::nanf(""), fit) == Ended::Stopped);
-    CHECK(coast(0.5f, [](World& world) { world.params.dt = 0.0f; }) == Ended::Stopped);
-    CHECK(coast(0.5f, [](World& world) { world[0].mass = 0.0f; }) == Ended::Stopped);
 }

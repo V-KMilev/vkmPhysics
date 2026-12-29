@@ -813,8 +813,8 @@ std::vector<Part> dropParts(Draw& draw, float least) {
 
 TEST("a body of any shape dropped anywhere in the world does not pass through the floor or stay deep in it, and gains no energy") {
     Tally tally;
-    // Kept: a body that lands 52 cm deep and stays deep for longer than SLEEP_DELAY while it is lifted out (liftTime).
-    for (const Drawn& drawn : seeds({{1993}})) {
+    // Kept: 1993, a body that lands 52 cm deep and stays deep for longer than SLEEP_DELAY while it is lifted out (liftTime). 435, a rod of 7.6 m with a radius of 1 cm that lands a thousandth of a radian off flat, so that the contact at its lower end turns it and does not stop it. 959, a capsule 47 m long with a radius of 6 cm, near MAX_INERTIA_SPREAD, whose bounces make energy if rounding loses part of the inertia across its length.
+    for (const Drawn& drawn : seeds({{1993}, {435}, {959}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed);
         World world;
@@ -949,8 +949,8 @@ TEST("a body of any shape dropped anywhere in the world does not pass through th
 
 TEST("a body as fast as MAX_SPEED never ends a step with its center past the surface it hit, is not held in place and gains no energy") {
     Tally tally;
-    // Kept: a plank that grazes a mesh at 50 m/s. The friction it carries into the move must first be cut to the cone of the push it has by then (fitCone).
-    for (const Drawn& drawn : seeds({{2028}})) {
+    // Kept: 2028, a plank that grazes a mesh at 50 m/s. The friction it carries into the move must first be cut to the cone of the push it has by then (fitCone). 2046, a cube of 2 cm and 1e9 kg that lands on a log at 977 m/s and strikes it again in the step after, which throws it out if that contact starts from the push of the landing.
+    for (const Drawn& drawn : seeds({{2028}, {2046}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed + 0x10000u);
         World world;
@@ -1758,8 +1758,8 @@ TEST("a chain of jointed bodies gains no energy, whether it hangs or flies free"
 TEST("bodies that are struck never have more energy than they were given") {
     skipSanitized();
     Tally tally;
-    // Kept: two crates struck by a capsule, whose energy grows to 33 times what came in if a contact keeps the speed other pushes gave it as its own spring's lift (keepLift).
-    for (const Drawn& drawn : seeds({{500, 64}})) {
+    // Kept: 500, two crates struck by a capsule, whose energy grows to 33 times what came in if a contact keeps the speed other pushes gave it as its own spring's lift (keepLift). 1650, a crate that a kinematic slab strikes. A pass changes its velocity by less than the spacing of a float at that speed, and the crate leaves too fast if the next pass pushes again for what was rounded away.
+    for (const Drawn& drawn : seeds({{500, 64}, {1650}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed + 0x40000u);
         World world;

@@ -18,7 +18,7 @@ inline constexpr float MAX_DT = 1.0f / 60.0f;  ///< The longest step, seconds (d
 
 inline constexpr int MIN_SUB_STEPS = 4;  ///< The fewest sub-steps in a step (docs/how-it-works.md, "Why at least four sub-steps")
 
-inline constexpr float MAX_ACCELERATION = 20.0f;  ///< The most that a Dynamic body's pull, gravity at its gravityScale and its acceleration, may be, m/s^2 (docs/how-it-works.md, "The domain")
+inline constexpr float MAX_ACCELERATION = 30.0f;  ///< The most that a Dynamic body's pull, gravity at its gravityScale and its acceleration, may be, m/s^2 (docs/how-it-works.md, "The domain")
 
 /// What a step is told besides its bodies, parts and joints.
 struct StepParams {
@@ -136,6 +136,19 @@ Unfit unfit(const Joint& joint, const std::vector<Body>& bodies, const std::vect
 Body coasted(const Body& body, const std::vector<Part>& parts, const StepParams& params, float steps);
 
 /**
+ * @brief @p body after a push at a point of the world, as a shot, a kick or a blast gives it.
+ *
+ * Off its center of mass, a push turns it as well. Only a Dynamic body takes one.
+ *
+ * @param body    Its mass is above zero.
+ * @param parts   The step's parts, which hold the body's.
+ * @param impulse The push, a force times the time it acts, kg m/s.
+ * @param at      Where it pushes, in the world.
+ * @return The body with its new velocities, which wake it in the next step.
+ */
+Body pushed(const Body& body, const std::vector<Part>& parts, const glm::vec3& impulse, const glm::vec3& at);
+
+/**
  * @brief Moves a caller's bodies on, one step at a time.
  *
  * Between steps it keeps only the last step's contacts, impulses, joints and gravity, from which the next step starts and sees what changed, and through a replay also those of the last step before it.
@@ -180,7 +193,7 @@ class Stepper {
         const std::vector<ContactManifold>& manifolds() const;
 
         /**
-         * @brief The pairs that touched in the last step, with each fast body that crossed a trigger within it (docs/how-it-works.md, "What a fast body crosses").
+         * @brief The pairs that touched in the last step, and each trigger or `Dynamic` body that a fast one crossed within it (docs/how-it-works.md, "What a fast body crosses").
          *
          * Empty after a replay.
          */
