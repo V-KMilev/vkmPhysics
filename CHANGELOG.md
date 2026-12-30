@@ -2,6 +2,20 @@
 
 Notable changes to vkmPhysics, newest first. Each release is tagged `vX.Y.Z`.
 
+## 1.1.0
+
+- **A trigger senses every body that crosses it,** however fast. A small fast body could cross a thin one within a step without a touch.
+- **A trigger made of triangles senses every body that touches it.** It missed many of the slow ones too, and told some of them several times. It also costs less: a walker right beside a model of 7,000 triangles takes half the time.
+- **A push at a point.** `pushed` gives a body the velocities that a shot, a kick or a blast leaves it with. Off its center of mass, a push spins it too.
+- **A pull of up to 30 m/s2,** for a game with a snappy jump. It was 20.
+- **Triggers hear what you move yourself.** A `Kinematic` body is followed through the step, along the line and the turn that its velocities give. So a trigger of boxes or capsules that you swing names each body that it passes, and a trigger names each body that you move through it. One made of triangles that you move can still pass a slow body unseen (`docs/how-it-works.md`, "What a fast body crosses").
+- **A fast body names what it flies through.** `touching()` names each `Dynamic` body that a small fast `Dynamic` one crosses within a step, with the point and the speed at which the two met. Nothing is pushed, and no body moves in another way, so your program may hear of more touches than before.
+- **A thread that has cast a ray ends without harm** in a program built with GCC for Windows. It broke the memory of a program that uses the library without vkmEngine.
+- A body whose turn a wall holds can fall asleep a little sooner.
+- `docs/how-it-works.md` says how fast a body that is kept awake can creep on uneven ground: less than a millimeter in a second.
+
+A box at rest may lie some bits elsewhere than in 1.0.0, so record hashes of your own again.
+
 ## 1.0.0
 
 The first release: the physics of a game's solid bodies. They fall, hit each other, bounce, slide, rest and hang on joints. The game keeps its bodies and hands them to the library, which moves them on by one fixed step of time. The library knows no engine, has no scene and no entities, and starts no threads. `vkm_physics` is a static library that uses your project's `glm` and `vkm_log`. The [README](README.md) has a first program, and [how it works](docs/how-it-works.md) follows a step from start to end.
