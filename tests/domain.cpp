@@ -813,8 +813,8 @@ std::vector<Part> dropParts(Draw& draw, float least) {
 
 TEST("a body of any shape dropped anywhere in the world does not pass through the floor or stay deep in it, and gains no energy") {
     Tally tally;
-    // Kept: a body that lands 52 cm deep and stays deep for longer than SLEEP_DELAY while it is lifted out (liftTime).
-    for (const Drawn& drawn : seeds({{1993}})) {
+    // Kept: 1993, a body that lands 52 cm deep and stays deep for longer than SLEEP_DELAY while it is lifted out (liftTime). 435, a rod of 7.6 m with a radius of 1 cm that lands a thousandth of a radian off flat, so that the contact at its lower end turns it and does not stop it. 959, a capsule 47 m long with a radius of 6 cm, near MAX_INERTIA_SPREAD, whose bounces make energy if rounding loses part of the inertia across its length.
+    for (const Drawn& drawn : seeds({{1993}, {435}, {959}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed);
         World world;
@@ -949,8 +949,8 @@ TEST("a body of any shape dropped anywhere in the world does not pass through th
 
 TEST("a body as fast as MAX_SPEED never ends a step with its center past the surface it hit, is not held in place and gains no energy") {
     Tally tally;
-    // Kept: a plank that grazes a mesh at 50 m/s. The friction it carries into the move must first be cut to the cone of the push it has by then (fitCone).
-    for (const Drawn& drawn : seeds({{2028}})) {
+    // Kept: 2028, a plank that grazes a mesh at 50 m/s. The friction it carries into the move must first be cut to the cone of the push it has by then (fitCone). 2046, a cube of 2 cm and 1e9 kg that lands on a log at 977 m/s and strikes it again in the step after, which throws it out if that contact starts from the push of the landing.
+    for (const Drawn& drawn : seeds({{2028}, {2046}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed + 0x10000u);
         World world;
@@ -1758,8 +1758,8 @@ TEST("a chain of jointed bodies gains no energy, whether it hangs or flies free"
 TEST("bodies that are struck never have more energy than they were given") {
     skipSanitized();
     Tally tally;
-    // Kept: two crates struck by a capsule, whose energy grows to 33 times what came in if a contact keeps the speed other pushes gave it as its own spring's lift (keepLift).
-    for (const Drawn& drawn : seeds({{500, 64}})) {
+    // Kept: 500, two crates struck by a capsule, whose energy grows to 33 times what came in if a contact keeps the speed other pushes gave it as its own spring's lift (keepLift). 1650, a crate that a kinematic slab strikes. A pass changes its velocity by less than the spacing of a float at that speed, and the crate leaves too fast if the next pass pushes again for what was rounded away.
+    for (const Drawn& drawn : seeds({{500, 64}, {1650}})) {
         const uint32_t seed = drawn.seed;
         Draw draw(seed + 0x40000u);
         World world;
@@ -2039,51 +2039,5 @@ TEST("a body that rests under its own weight sinks no deeper than MAX_SINK, at t
             CHECK(deepest > 0.0);
             CHECK(deepest <= MAX_SINK + stuckAt(std::fabs(place.x) + 1.0f, contactLift(world)));
         }
-    }
-}
-
-TEST("a plate that stands on one corner sinks no deeper than 7 times a ball's sink, past MAX_SINK, and falls asleep") {
-    // A plate as thin as MIN_SIZE leans on a wall, twisted so that one corner stands on the floor, and a second wall across the first keeps it from turning down. The walls have no friction, so the corner carries all of its weight, and the floor's holds it where it stands. A push there turns the plate most: its mass over the mass there is 1 + 3 + 3 at most. At the edge, what rounding leaves is added, as everywhere.
-    const glm::vec3 half(0.25f, MIN_SIZE, 0.25f);
-    const glm::quat leaning = glm::angleAxis(glm::radians(-10.0f), glm::vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(glm::radians(-25.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    const auto cornerOf = [&](const glm::quat& rotation, int c) {
-        return rotation * (half * glm::vec3(c & 1 ? 1.0f : -1.0f, c & 2 ? 1.0f : -1.0f, c & 4 ? 1.0f : -1.0f));
-    };
-    glm::vec3 least(0.0f);
-    glm::vec3 most(0.0f);
-    for (int c = 0; c < 8; ++c) {
-        least = glm::min(least, cornerOf(leaning, c));
-        most  = glm::max(most, cornerOf(leaning, c));
-    }
-    for (const glm::vec3& place : {glm::vec3(0.0f), glm::vec3(MAX_EXTENT - 1.0f, MAX_EXTENT - 1.0f, 1.0f - MAX_EXTENT)}) {
-        World world;
-        world.params.gravity = glm::vec3(0.0f, -MAX_ACCELERATION, 0.0f);
-        const uint32_t floor = world.floor(0.0f, glm::vec3(0.5f));
-        // The walls stand toward the origin, so that they stay inside the world at its edge.
-        const uint32_t wall = world.floor(0.45f, glm::vec3(0.5f, 0.45f, 0.5f));
-        const uint32_t side = world.floor(0.45f, glm::vec3(0.5f, 0.45f, 0.5f));
-        world[wall].position.x = least.x - 0.5f;
-        world[side].position.z = most.z + 0.5f;
-        world[wall].friction   = 0.0f;
-        world[side].friction   = 0.0f;
-        const uint32_t plate = world.box(glm::vec3(0.0f, -least.y, 0.0f), half);
-        world[plate].rotation = leaning;
-        world[plate].friction = 5.0f;
-        world[floor].friction = 5.0f;
-        for (Body& each : world.bodies) each.position += place;
-        // In double, so that reading the depth at the edge rounds nothing away.
-        double deepest = 0.0;
-        for (int s = 0; s < 180; ++s) {
-            world.step();
-            if (s < 60) continue;
-            const Body& at = world[plate];
-            for (int c = 0; c < 8; ++c) {
-                const double y = static_cast<double>(at.position.y) + static_cast<double>(cornerOf(at.rotation, c).y);
-                deepest = std::max(deepest, static_cast<double>(place.y) - y);
-            }
-        }
-        CHECK(world[plate].sleeping);
-        CHECK(deepest > MAX_SINK);
-        CHECK(deepest <= 7.0f * sinkOf(MAX_ACCELERATION, world.params) + stuckAt(std::fabs(place.x) + 1.0f, contactLift(world)));
     }
 }

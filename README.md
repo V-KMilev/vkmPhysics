@@ -91,11 +91,13 @@ A `Body` is one solid thing: a pose, velocities, a mass and a surface. Its shape
 
 Two numbers describe a surface. **Restitution** is how much a body bounces, from 0 for not at all to 1 for a full bounce. **Friction** is how strongly it resists sliding. `surfaceVelocity` makes a surface run along itself, as a belt's does, and `acceleration` pulls one body besides gravity, as a thruster or a magnet does.
 
-A **trigger** is a body that only senses what overlaps it as a step begins. One made of triangles is hollow: it senses what touches its surface, not what is wholly inside. A body's layers decide which others it collides with (`layersCollide`).
+**A push:** `pushed` gives a body the velocities that an impulse at a point of the world leaves it with, as a shot, a kick or a blast does. Off the body's center of mass it spins the body too.
+
+A **trigger** is a body that only senses: what overlaps it as a step begins, and what crosses it within the step, however fast either of the two moves. One made of triangles is hollow: it senses what touches its surface, not what is wholly inside. A body's layers decide which others it collides with (`layersCollide`).
 
 **Sleep:** a body that has been at rest for half a second falls asleep, once everything it touches or is jointed to rests as well. It wakes when something that moves touches it, when what it lies on or hangs from is taken away, moved or changed, when a surface against it starts to run, when gravity changes, or when the game gives it a velocity.
 
-**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. It can pass a `Dynamic` body or a trigger unseen once it moves further in a step than the two are thick. For a bullet, [cast](#casts) along its way.
+**Fast bodies:** a step follows a fast body along its whole move, so a small one does not pass through a thin floor or wall that stands still or that the game moves. A `Dynamic` body cannot stop it once it moves further in a step than the two are thick, but `touching()` names each one that it flies through, and each trigger. For a bullet, [cast](#casts) along its way instead: that costs less, and it can stop at the hit.
 
 More: [sleeping](docs/how-it-works.md#sleeping), [fast bodies](docs/how-it-works.md#fast-bodies).
 
@@ -118,7 +120,7 @@ After a step, `manifolds()` says where bodies touched. A **manifold** is where o
 - its **normal**, the direction straight out of the surface, from body A to body B,
 - its **impulse**, which is how hard the step pushed there: a force times the time it acts.
 
-`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. A trigger has no manifold, so what it senses is found only here, with the first point the step finds.
+`touching()` is the short form for events such as sounds and damage. It names each pair once, with the point where the two struck hardest and the speed at which they came together there. What a trigger senses and what a fast body flies through have no manifold, so they are found only here: with the first point the step finds, or the one where the two met on the way.
 
 More: [the narrowphase](docs/how-it-works.md#the-narrowphase).
 
@@ -152,7 +154,7 @@ More: [a replay](docs/how-it-works.md#a-replay), [determinism](docs/how-it-works
 ## Rules that hold everywhere
 
 - **Y is up.** Lengths are in meters, time in seconds, mass in kilograms, angles in radians.
-- **A step works inside limits, which the docs call [the domain](docs/how-it-works.md#the-domain).** A part is at least 2 cm thick. The world reaches 1 km from its origin along each axis. No point of a body moves faster than 1 km/s. A step is at most 1/60 s, and a body's pull, which is gravity and its own acceleration together, at most 20 m/s^2. A faster spin than an eighth of a turn a step is slowed to that, where it moves the body's surface.
+- **A step works inside limits, which the docs call [the domain](docs/how-it-works.md#the-domain).** A part is at least 2 cm thick. The world reaches 1 km from its origin along each axis. No point of a body moves faster than 1 km/s. A step is at most 1/60 s, and a body's pull, which is gravity and its own acceleration together, at most 30 m/s^2. A faster spin than an eighth of a turn a step is slowed to that, where it moves the body's surface.
 - **Inside the domain, a few rare scenes break a promise.** A link that its joints turn faster than the spin limit can gain energy, and a body near the limits of speed, mass or size can pass into a surface, lie too deep or gain energy. [What the domain does not cover](docs/how-it-works.md#what-the-domain-does-not-cover) lists each.
 - **`unfit` says whether a step can take something, and why not.** Ask it where the parameters are set and where bodies and joints come in, and again after a step of each body that moved and of its joints, because a step can carry them past `MAX_EXTENT` or `MAX_SPEED`. Leave out what fails. Two rules are about all of them together, and `unfit` cannot see those: no two bodies may have the same `id`, nor two joints from the same `bodyA` to the same `bodyB`.
 - **A call that breaks these rules is the caller's error.** It is asserted, with the reason. Where asserts are off, what the step does is undefined.
@@ -187,7 +189,7 @@ Each header is under `vkm_physics/`. The library's own headers are under `vkm_ph
 
 | Header                      | What                                                                                                                                                                                                                                 |
 |-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `stepper.h`                 | `Stepper`, `StepParams`, `unfit` with its `Unfit` and `said`, `coasted`, and the limits `MAX_DT`, `MIN_SUB_STEPS` and `MAX_ACCELERATION`                                                                                             |
+| `stepper.h`                 | `Stepper`, `StepParams`, `unfit` with its `Unfit` and `said`, `coasted`, `pushed`, and the limits `MAX_DT`, `MIN_SUB_STEPS` and `MAX_ACCELERATION`                                                                                   |
 | `body.h`                    | `Body`, `Motion`, `NO_BODY`, `layersCollide`, and the limits on mass, speed, turn and load: `MIN_MASS`, `MAX_MASS`, `MAX_INERTIA_SPREAD`, `MAX_SPEED`, `MAX_TURN`, `MAX_CONTACT_LOAD`, `RESTITUTION_THRESHOLD`, `MAX_RECOVERY_SPEED` |
 | `part.h`                    | `Part`, `Shape`, `partBounds`, `bodyBounds`, the limits `MIN_SIZE` and `MAX_EXTENT`, and `CORE_SIZE`                                                                                                                                 |
 | `joint.h`                   | `Joint`, `JointType`, and the limits `MAX_ANCHOR_SPREAD` and `MAX_JOINT_LOAD`                                                                                                                                                        |

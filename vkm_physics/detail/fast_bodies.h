@@ -13,11 +13,13 @@
 namespace Vkm::Physics {
 
 /**
- * @brief How a body moves through one step: its center of mass along a straight line, the body about one axis.
+ * @brief How a body moves through one step: one point of it along a straight line, the body about an axis through that point.
+ *
+ * The point is its center of mass, or its origin when its caller moves it.
  */
 struct Move {
-    glm::vec3 from       = {0.0f, 0.0f, 0.0f};        ///< Its center of mass as the step began, world space
-    glm::vec3 by         = {0.0f, 0.0f, 0.0f};        ///< How far that center moves
+    glm::vec3 from       = {0.0f, 0.0f, 0.0f};        ///< That point as the step began, world space
+    glm::vec3 by         = {0.0f, 0.0f, 0.0f};        ///< How far that point moves
     glm::quat turnedFrom = {1.0f, 0.0f, 0.0f, 0.0f};  ///< Its rotation as the step began
     glm::vec3 turn       = {0.0f, 0.0f, 0.0f};        ///< How far it turns, an axis times an angle in radians
 };
@@ -60,9 +62,20 @@ void payRise(glm::vec3& velocity, const glm::vec3& down, float owed);
 /**
  * @brief Move each fast body back to where its core first met a surface that stops it (docs/how-it-works.md, "Fast bodies").
  *
+ * It lists the fast bodies in Tick::fast.
+ *
  * @param tick The step, after its solve, whose poses and velocities the hold changes.
  * @param dt   Length of the step, seconds.
  */
 void holdFastBodies(Tick& tick, float dt);
+
+/**
+ * @brief Add to Tick::touching each pair of which one crossed the other within the step, touching neither as it began nor as it ends: a trigger and a body, or two that contacts push (docs/how-it-works.md, "What a fast body crosses").
+ *
+ * One of the two is in Tick::fast.
+ *
+ * @param tick The step, which is no replay, after holdFastBodies and listTouches.
+ */
+void listCrossings(Tick& tick);
 
 } // namespace Vkm::Physics

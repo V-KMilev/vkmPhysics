@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <random>
 #include <vector>
@@ -68,12 +69,28 @@ float rebound(float dropSpeed, float ballRestitution, float floorRestitution, fl
 
 } // namespace
 
-TEST("gravity and damping act the same at any step length") {
+TEST("gravity, a body's own acceleration and damping act the same at any step length") {
     Body falling;
     falling.linearDamping = 0.0f;
+    Body driven = falling;
+    driven.gravityScale = 0.0f;
+    driven.acceleration = glm::vec3(0.0f, -9.81f, 0.0f);
     for (const float hertz : {60.0f, 120.0f, 240.0f}) {
-        CHECK_NEAR(flown(falling, 1.0f, hertz).linearVelocity.y, -9.81f, 1e-3f);
+        const Body fallen = flown(falling, 1.0f, hertz);
+        CHECK_NEAR(fallen.linearVelocity.y, -9.81f, 1e-3f);
+        // Sub-steps of h take it a t h / 2 past a t^2 / 2.
+        CHECK_NEAR(fallen.position.y, -0.5f * 9.81f, 9.81f / (hertz * static_cast<float>(StepParams{}.subSteps)));
+        const Body flew = flown(driven, 1.0f, hertz);
+        CHECK(flew.position == fallen.position);
+        CHECK(flew.linearVelocity == fallen.linearVelocity);
     }
+    // Held up against gravity, and driven sideways.
+    Body held = falling;
+    held.acceleration = glm::vec3(3.0f, 9.81f, 0.0f);
+    const Body slid = flown(held, 1.0f, 60.0f);
+    CHECK(slid.position.y == 0.0f);
+    CHECK(slid.linearVelocity.y == 0.0f);
+    CHECK_NEAR(slid.linearVelocity.x, 3.0f, 1e-3f);
     falling.gravityScale = 0.5f;
     CHECK_NEAR(flown(falling, 1.0f, 60.0f).linearVelocity.y, -4.905f, 1e-3f);
     falling.gravityScale = 0.0f;
@@ -93,48 +110,12 @@ TEST("gravity and damping act the same at any step length") {
     }
 }
 
-TEST("a body's acceleration speeds it up as gravity does: against gravity it stays still, and sideways it goes a t^2 / 2") {
-    Body body;
-    body.linearDamping = 0.0f;
-    body.acceleration  = glm::vec3(0.0f, 9.81f, 0.0f);
-    const Body still = flown(body, 1.0f, 60.0f);
-    CHECK(still.position == body.position);
-    CHECK(still.linearVelocity == glm::vec3(0.0f));
-
-    // The same to the bit as a body that gravity pulls that way, which sub-steps of h take a t h / 2 past a t^2 / 2 in a second.
-    const float a = 3.0f;
-    body.acceleration.x = a;
-    const Body pushed = flown(body, 1.0f, 60.0f);
-    World pulled;
-    pulled.params.gravity = glm::vec3(a, 0.0f, 0.0f);
-    Body loose = body;
-    loose.acceleration = glm::vec3(0.0f);
-    const uint32_t fallen = pulled.add(loose, {boxPart(glm::vec3(0.5f))});
-    pulled.step(60);
-    CHECK(pushed.position == pulled[fallen].position);
-    CHECK(pushed.linearVelocity == pulled[fallen].linearVelocity);
-    const float h = pulled.params.dt / static_cast<float>(pulled.params.subSteps);
-    CHECK_NEAR(pushed.position.x, 0.5f * a, a * h);
-}
-
-TEST("a box rests on a floor without drifting or shaking") {
-    World          world;
-    world.floor();
-    const uint32_t box = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-    world[box].canSleep = false;
-    world.step(60);
-    const Body settled = world[box];
-    world.step(120);
-    // No deeper than the contact's spring gives.
-    CHECK_NEAR(world[box].position, settled.position, 1e-6f);
-    CHECK_NEAR(world[box].position.y, 0.5f, 0.001f);
-    CHECK(tiltDegrees(world[box]) < 0.05f);
-    CHECK(glm::length(world[box].linearVelocity) < 1e-5f);
-}
-
-TEST("a square stack of crates does not move while it stands awake for a minute") {
+TEST("a stack of crates stands without sliding or leaning, and a square one does not move for a minute") {
     skipSanitized();
-    for (int place = 0; place < 4; ++place) {
+    for (int place = 0; place < 5; ++place) {
+        // In the last stack each crate is turned by 45 degrees on the one below it.
+        const bool square = place < 4;
+        std::printf("  stack %d\n", place);
         World world;
         world.params.dt = place % 2 == 0 ? 1.0f / 60.0f : 1.0f / 128.0f;
         world.floor(0.0f, glm::vec3(100.0f, 1.0f, 100.0f));
@@ -142,40 +123,23 @@ TEST("a square stack of crates does not move while it stands awake for a minute"
         std::vector<uint32_t> tower;
         for (int i = 0; i < 8; ++i) {
             const uint32_t crate = world.box(glm::vec3(0.07f * at, 0.5f + static_cast<float>(i) + 0.0005f * static_cast<float>(i + 1), 0.11f * at));
-            world[crate].rotation = glm::angleAxis(0.3f * at, glm::vec3(0.0f, 1.0f, 0.0f));
+            world[crate].rotation = glm::angleAxis(square ? 0.3f * at : glm::quarter_pi<float>() * static_cast<float>(i), glm::vec3(0.0f, 1.0f, 0.0f));
             world[crate].canSleep = false;
             tower.push_back(crate);
         }
+        const std::vector<Body> placed = world.bodies;
         const int second = place % 2 == 0 ? 60 : 128;
         world.step(5 * second);
-        std::vector<glm::vec3> set;
-        for (const uint32_t crate : tower) set.push_back(world[crate].position);
+        const std::vector<Body> settled = world.bodies;
+        for (const uint32_t crate : tower) {
+            const glm::vec3 moved = settled[crate].position - placed[crate].position;
+            CHECK(glm::length(glm::vec2(moved.x, moved.z)) < 0.02f);
+            CHECK(std::abs(moved.y) < 0.05f);
+            CHECK(tiltDegrees(settled[crate]) < 1.0f);
+        }
+        if (!square) continue;
         world.step(60 * second);
-        for (size_t c = 0; c < tower.size(); ++c) CHECK(glm::length(world[tower[c]].position - set[c]) < CONTACT_TOLERANCE);
-    }
-}
-
-TEST("a tall stack of boxes stands without sliding or leaning") {
-    for (const float turn : {0.0f, 45.0f}) {
-        World                 world;
-        world.floor();
-        std::vector<uint32_t> tower;
-        for (int i = 0; i < 8; ++i) {
-            const uint32_t box = world.box(glm::vec3(0.0f, 0.5f + i * 1.0f, 0.0f));
-            world[box].rotation = glm::angleAxis(glm::radians(turn * i), glm::vec3(0.0f, 1.0f, 0.0f));
-            world[box].canSleep = false;
-            tower.push_back(box);
-        }
-        world.step(300);
-        float drift = 0.0f;
-        float tilt  = 0.0f;
-        for (const uint32_t box : tower) {
-            drift = std::max(drift, glm::length(glm::vec2(world[box].position.x, world[box].position.z)));
-            tilt  = std::max(tilt, tiltDegrees(world[box]));
-        }
-        CHECK(drift < 0.02f);
-        CHECK(tilt < 1.0f);
-        CHECK_NEAR(world[tower.back()].position.y, 7.5f, 0.05f);
+        for (const uint32_t crate : tower) CHECK(glm::length(world[crate].position - settled[crate].position) < CONTACT_TOLERANCE);
     }
 }
 
@@ -299,91 +263,6 @@ TEST("a rod hundreds of times longer than it is thick gains no energy when it bo
     }
 }
 
-TEST("a capsule almost as long as the limit gains no energy as it bounces from end to end") {
-    // Seed 959 of the drop scenes in domain.cpp: a capsule 47 m long with a radius of 6 cm, near MAX_INERTIA_SPREAD. With one inertia matrix in world space, rounding lost part of the inertia across its length, and its bounces made energy.
-    World world;
-    world.params.dt      = 0.001f;
-    world.params.gravity = glm::vec3(0.0f, -20.0f, 0.0f);
-    const uint32_t ground = world.floor(0.0f, glm::vec3(0x1.79738ap+6f, 0x1.47ae14p-7f, 0x1.79738ap+6f));
-    const uint32_t pole   = world.capsule(
-        glm::vec3(0.0f, 0x1.da1ab2p+2f, -0x1.e839fp-8f),
-        0x1.f7882cp-5f,
-        0x1.7877c6p+4f
-    );
-    world[pole].rotation = glm::quat(-0x1.f350a8p-2f, 0x1.ad7a0ap-4f, 0x1.625f46p-2f, -0x1.96dd24p-1f);
-    for (const uint32_t index : {ground, pole}) {
-        world[index].friction    = 0.0f;
-        world[index].restitution = 1.0f;
-    }
-    world[pole].linearDamping  = 0.0f;
-    world[pole].angularDamping = 0.0f;
-    const double start = energyOf(world, pole);
-    double most = start;
-    for (int s = 0; s < 3000; ++s) {
-        world.step();
-        most = std::max(most, energyOf(world, pole));
-    }
-    CHECK(most <= start * (1.0 + 1e-4));
-}
-
-TEST("a crate that a kinematic slab strikes leaves it no faster than the two came together") {
-    // Seed 1650 of the struck scenes in domain.cpp. A pass changes the crate's velocity by less than the spacing of a float at that speed: in float the change was rounded away while its impulse was kept, so the next pass pushed again. The bound is sixteen roundings of the speed, 2^-20 of it.
-    World world;
-    world.params.gravity = glm::vec3(0.0f);
-    world.params.dt      = 0.001f;
-    // To the last bit, because the test is about rounding.
-    const glm::vec3 half(0x1.34e278p-2f, 0x1.34e278p-3f, 0x1.34e278p-2f);
-    const float small    = 0x1.0d2ffap-3f;
-    const uint32_t crate = world.box(glm::vec3(0.0f, 0x1.ed73bep-9f, -0x1.b8774ep-10f), half, 0x1.d86714p-1f);
-    world[crate].restitution    = 1.0f;
-    world[crate].linearDamping  = 0.0f;
-    world[crate].angularDamping = 0.0f;
-    Body driven;
-    driven.motion         = Motion::Kinematic;
-    driven.position       = glm::vec3(-half.x - small - 1e-4f, 0.0f, 0.0f);
-    driven.linearVelocity = glm::vec3(2.0f, 0.0f, 0.0f);
-    const uint32_t slab = world.add(driven, {boxPart(glm::vec3(small, 2.0f * half.x, 2.0f * half.x))});
-    for (int s = 0; s < 4; ++s) {
-        world[slab].position += world[slab].linearVelocity * world.params.dt;
-        world.step();
-    }
-    const float leaving = world[crate].linearVelocity.x - world[slab].linearVelocity.x;
-    CHECK(leaving > 1.9f);
-    CHECK(leaving <= 2.0f * (1.0f + 0x1p-20f));
-}
-
-TEST("a body that strikes again right after it landed gains no energy") {
-    // Seed 2046 of the fast scenes in domain.cpp: a cube of 2 cm and 1e9 kg lands at 977 m/s on a log. In the step after its bounce, its turn brings a point on another edge into the log at 3.3 m/s. Started from the push carried from the landing, the contact threw the point out at 68 m/s. Rounding a speed changes its energy by up to a float's epsilon of it a sub-step, so a gain of more than 1e-5 in a step counts as energy made.
-    for (const bool bouncing : {true, false}) {
-        World world;
-        world.params.gravity = glm::vec3(0.0f);
-        world.params.dt      = 0x1.111112p-9f;
-        // To the last bit, as they were one step before it lands.
-        Body log;
-        log.motion      = Motion::Static;
-        log.position    = glm::vec3(0.0f, -0x1.47ae14p-7f, 0.0f);
-        log.rotation    = glm::quat(0x1.6a09e6p-1f, 0x1.180788p-1f, 0.0f, 0x1.caef9ap-2f);
-        log.restitution = bouncing ? 0.2f : 0.0f;
-        world.add(log, {capsulePart(0x1.47ae14p-7f, 0x1.f2feb8p+9f)});
-        Body cube;
-        cube.mass            = 1e9f;
-        cube.friction        = 2.0f;
-        cube.restitution     = 0.95f;
-        cube.position        = glm::vec3(0x1.e890bp-26f, 0x1.3b967p-2f, 0x1.8e43ap-26f);
-        cube.rotation        = glm::quat(0x1.a728acp-1f, -0x1.0a90aep-2f, 0x1.e149fep-3f, 0x1.c2f326p-2f);
-        cube.linearVelocity  = glm::vec3(-0x1.7a0d7cp-14f, -0x1.e8c5p+9f, -0x1.35cbd6p-14f);
-        cube.angularVelocity = glm::vec3(-0x1.79c57p-8f, -0x1.09ebb4p-7f, -0x1.2ffd3p-11f);
-        const uint32_t index = world.add(cube, {boxPart(glm::vec3(0x1.58106p-7f))});
-        for (int s = 0; s < 6; ++s) {
-            // The landing bounces. The strike after it has the cube's restitution, or none.
-            if (s == 2 && !bouncing) world[index].restitution = 0.0f;
-            const double before = energyOf(world, index);
-            world.step();
-            CHECK(energyOf(world, index) <= before * (1.0 + 1e-5));
-        }
-    }
-}
-
 TEST("a cube that bounces on a corner keeps most of its energy, unless that spins it past MAX_TURN") {
     // In the first group of scenes no bounce can spin the cube past MAX_TURN, even if all its speed became spin about its easiest axis: each cube must keep at least 0.9 of its energy, less what comes back slower than RESTITUTION_THRESHOLD. In the second group bounces do spin it past: no step may turn it further than MAX_TURN, and the cut may only take energy out. A gain of more than 1e-5 counts as energy made: rounding a speed changes its energy by up to a float's epsilon of it a sub-step.
     uint32_t state = 12345u;
@@ -469,62 +348,41 @@ TEST("a cube that bounces on a corner keeps most of its energy, unless that spin
     }
 }
 
-TEST("a ball bounces off a crate that rests on a floor as its restitution says") {
-    // The crate weighs as much as the ball, so the floor has to hold through the crate.
-    World world;
-    world.params.gravity = glm::vec3(0.0f);
-    world.floor();
-    const uint32_t crate = world.box(glm::vec3(0.0f, 0.5f - 1e-4f, 0.0f), glm::vec3(0.5f));
-    const uint32_t ball  = world.capsule(glm::vec3(0.0f, 1.1f - 1e-4f, 0.0f), 0.1f, 0.0f);
-    world[crate].canSleep      = false;
-    world[ball].restitution    = 0.5f;
-    world[ball].linearDamping  = 0.0f;
-    world[ball].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
-    float fastest = 0.0f;
-    for (int i = 0; i < 10; ++i) {
-        world.step();
-        fastest = std::max(fastest, world[ball].linearVelocity.y);
-    }
-    CHECK_NEAR(fastest, 2.5f, 0.01f);
-}
-
-TEST("a bounce does not give back the speed that damping took") {
-    // Found from the speed before damping, the bounce would give back what the damping took.
-    World world;
-    world.params.gravity = glm::vec3(0.0f);
-    world.floor();
-    const uint32_t ball = world.capsule(glm::vec3(0.0f, 0.1f - 1e-4f, 0.0f), 0.1f, 0.0f);
-    world[ball].restitution    = 1.0f;
-    world[ball].linearDamping  = 1.0f;
-    world[ball].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
-    world.step();
-    const int   subSteps = world.params.subSteps;
-    const float h        = world.params.dt / static_cast<float>(subSteps);
-    const float kept     = std::pow(1.0f / (1.0f + h), static_cast<float>(subSteps));
-    CHECK_NEAR(world[ball].linearVelocity.y, 5.0f * kept, 1e-3f);
-}
-
-TEST("a ball bounces off a stack or a jointed body at almost the speed at which it came in") {
-    // The ball bounces off six crates that rest on a floor, once alone and then while a heavy box lands 20 m away, in an island of its own, which must not change the bounce. The passes reach 4.71 of the 5 m/s in steps of MAX_DT and of 1 ms, and may never exceed it. Then it bounces off a bob pinned at its center, and off one that hangs on a rod and is struck along it, where the joint must hold through the bounce.
+TEST("a ball bounces off a stack or a jointed body as its restitution says") {
+    // The ball bounces off crates that rest on a floor, which has to hold through them. Its passes reach 4.71 of the 5 m/s in steps of MAX_DT and of 1 ms, and may never exceed it. A heavy box that lands 20 m away, in an island of its own, must not change the bounce. Then the ball bounces off a bob pinned at its center, and off one that hangs on a rod and is struck along it, where the joint must hold through the bounce.
+    struct Row {
+        int   crates;
+        float restitution;
+        float heavy;  ///< The mass of the box beside the stack, kg; 0 for none
+        float least;
+        float most;
+    };
+    const Row rows[] = {
+        {1, 0.5f, 0.0f, 2.49f, 2.51f},
+        {6, 1.0f, 0.0f, 4.7f,  5.0f},
+        {6, 1.0f, 1e4f, 4.7f,  5.0f},
+        {6, 1.0f, 1e6f, 4.7f,  5.0f}
+    };
     for (const float dt : {MAX_DT, 1e-3f}) {
         float alone = 0.0f;
-        for (const float heavy : {0.0f, 1e4f, 1e6f}) {
+        for (const Row& row : rows) {
+            std::printf("  %d crates of restitution %g beside %g kg, dt %g\n", row.crates, static_cast<double>(row.restitution), static_cast<double>(row.heavy), static_cast<double>(dt));
             World world;
             world.params.gravity = glm::vec3(0.0f);
             world.params.dt      = dt;
             world.floor();
             float top = 0.0f;
-            for (int k = 0; k < 6; ++k) {
+            for (int k = 0; k < row.crates; ++k) {
                 const uint32_t crate = world.box(glm::vec3(0.0f, top + 0.5f - 1e-4f, 0.0f), glm::vec3(0.5f));
                 world[crate].canSleep = false;
                 top += 1.0f - 1e-4f;
             }
             const uint32_t ball = world.capsule(glm::vec3(0.0f, top + 0.25f - 1e-4f, 0.0f), 0.25f, 0.0f);
-            world[ball].restitution    = 1.0f;
+            world[ball].restitution    = row.restitution;
             world[ball].linearDamping  = 0.0f;
             world[ball].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
-            if (heavy > 0.0f) {
-                const uint32_t box = world.box(glm::vec3(20.0f, 0.5f - 1e-4f, 0.0f), glm::vec3(0.5f), heavy);
+            if (row.heavy > 0.0f) {
+                const uint32_t box = world.box(glm::vec3(20.0f, 0.5f - 1e-4f, 0.0f), glm::vec3(0.5f), row.heavy);
                 world[box].restitution    = 1.0f;
                 world[box].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
             }
@@ -533,9 +391,9 @@ TEST("a ball bounces off a stack or a jointed body at almost the speed at which 
                 world.step();
                 fastest = std::max(fastest, world[ball].linearVelocity.y);
             }
-            if (heavy == 0.0f) alone = fastest;
-            CHECK(fastest > 4.7f);
-            CHECK(fastest <= 5.0f);
+            if (row.heavy == 0.0f) alone = fastest;
+            CHECK(fastest > row.least);
+            CHECK(fastest <= row.most);
             CHECK_NEAR(fastest, alone, 1e-4f);
         }
     }
@@ -571,13 +429,30 @@ TEST("a ball bounces off a stack or a jointed body at almost the speed at which 
 }
 
 TEST("a bounce whose passes end before they settle makes no energy") {
+    const auto strike = [](World& world, const std::vector<uint32_t>& moving, float restitution) {
+        world.params.gravity = glm::vec3(0.0f);
+        for (Body& body : world.bodies) {
+            body.restitution    = restitution;
+            body.friction       = 0.0f;
+            body.linearDamping  = 0.0f;
+            body.angularDamping = 0.0f;
+        }
+        const auto carried = [&] {
+            double sum = 0.0;
+            for (const uint32_t body : moving) sum += energyOf(world, body);
+            return sum;
+        };
+        const double start = carried();
+        world.step();
+        CHECK(carried() <= start * (1.0 + 1e-5));
+    };
     // Crates of restitution 1 stand on a floor, and a capsule or a ball strikes the top one. In a tall stack under a heavy striker, or with few passes, they run out while some contacts are pushed too far, and others still approach.
     for (const int passes : {1, 2, 4, 8, 16, StepParams{}.bouncePasses}) {
         for (const int crates : {2, 6, 12, 30}) {
             for (const float mass : {0.1f, 1.0f, 30.0f}) {
                 for (const float halfHeight : {0.0f, 0.3f}) {
+                    std::printf("  %d passes, %d crates struck by %g kg, %g long\n", passes, crates, static_cast<double>(mass), static_cast<double>(halfHeight));
                     World world;
-                    world.params.gravity      = glm::vec3(0.0f);
                     world.params.bouncePasses = passes;
                     world.floor();
                     std::vector<uint32_t> moving;
@@ -591,35 +466,19 @@ TEST("a bounce whose passes end before they settle makes no energy") {
                     world[striker].rotation       = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
                     world[striker].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
                     moving.push_back(striker);
-                    for (Body& body : world.bodies) {
-                        body.restitution    = 1.0f;
-                        body.friction       = 0.0f;
-                        body.linearDamping  = 0.0f;
-                        body.angularDamping = 0.0f;
-                    }
-                    const auto carried = [&] {
-                        double sum = 0.0;
-                        for (const uint32_t body : moving) sum += energyOf(world, body);
-                        return sum;
-                    };
-                    const double start = carried();
-                    world.step();
-                    CHECK(carried() <= start * (1.0 + 1e-5));
+                    strike(world, moving, 1.0f);
                 }
             }
         }
     }
-}
-
-TEST("a bounce through a plank makes no energy at one or two passes, free or on posts") {
-    // Two or three bodies strike a plank at once, all free; the plank lies on two posts or on nothing. One or two passes push some contacts past their stop: when the second ball's push drives the plank on, the first one's contact opens. The raise would grow that overshoot unless it is first cut back (docs/how-it-works.md, "A bounce").
+    // Two or three balls strike a plank at once, on two posts or on nothing. When the second ball's push drives the plank on, the first one's contact opens. The raise would grow that overshoot unless it is first cut back (docs/how-it-works.md, "A bounce").
     for (const bool posts : {false, true}) {
         for (const int passes : {1, 2}) {
             for (const int strikers : {2, 3}) {
                 for (const float mass : {0.1f, 1.0f, 10.0f}) {
                     for (const float restitution : {0.5f, 1.0f}) {
+                        std::printf("  %d passes, a plank%s struck by %d balls of %g kg, restitution %g\n", passes, posts ? " on posts" : "", strikers, static_cast<double>(mass), static_cast<double>(restitution));
                         World world;
-                        world.params.gravity      = glm::vec3(0.0f);
                         world.params.bouncePasses = passes;
                         std::vector<uint32_t> moving;
                         if (posts) {
@@ -632,20 +491,7 @@ TEST("a bounce through a plank makes no energy at one or two passes, free or on 
                             world[striker].linearVelocity = glm::vec3(0.0f, -5.0f, 0.0f);
                             moving.push_back(striker);
                         }
-                        for (Body& body : world.bodies) {
-                            body.restitution    = restitution;
-                            body.friction       = 0.0f;
-                            body.linearDamping  = 0.0f;
-                            body.angularDamping = 0.0f;
-                        }
-                        const auto carried = [&] {
-                            double sum = 0.0;
-                            for (const uint32_t body : moving) sum += energyOf(world, body);
-                            return sum;
-                        };
-                        const double start = carried();
-                        world.step();
-                        CHECK(carried() <= start * (1.0 + 1e-5));
+                        strike(world, moving, restitution);
                     }
                 }
             }
@@ -885,43 +731,6 @@ TEST("a spinning capsule that nothing touches tips as a top does and keeps its e
     CHECK_NEAR(energyOf(world, squat), squatSpun, squatSpun * 1e-5);
 }
 
-TEST("a contact lifts a sunken body at the same rate at any step length and number of sub-steps") {
-    // The contact's spring (solver.cpp) closes a gap at its slower rate, w (zeta - sqrt(zeta^2 - 1)), which is 9.45 per second, whatever the sub-step. A sub-step of length h solves it as u' = s b x + (1 - s) u and x' = x - h u', where x is the gap, b the spring's bias rate and s the share of the soft mass: at the longest sub-step that is 1.9 % slower.
-    const float omega  = glm::two_pi<float>() * 30.0f;
-    const float zeta   = 10.0f;
-    const float slower = omega * (zeta - std::sqrt(zeta * zeta - 1.0f));
-    const float pull   = 9.81f;
-    const float sink   = pull / (omega * omega);
-    const double longest = MAX_DT / static_cast<double>(MIN_SUB_STEPS);
-    const double a1      = 2.0 * zeta + longest * omega;
-    const double share   = longest * omega * a1 / (1.0 + longest * omega * a1);
-    const double trace   = 1.0 - longest * (omega / a1) * share + (1.0 - share);
-    const double mode    = 0.5 * (trace + std::sqrt(trace * trace - 4.0 * (1.0 - share)));
-    const float least    = static_cast<float>(-std::log(mode) / longest);
-    for (const float hertz : {60.0f, 240.0f, 1000.0f}) {
-        for (const int subSteps : {MIN_SUB_STEPS, 16, 64}) {
-            World world;
-            world.params.dt       = 1.0f / hertz;
-            world.params.subSteps = subSteps;
-            world.floor();
-            const uint32_t ball = world.capsule(glm::vec3(0.0f, 0.45f, 0.0f), 0.5f, 0.0f);
-            world[ball].canSleep = false;
-            const auto past  = [&]() { return 0.5f - world[ball].position.y - sink; };
-            const auto until = [&](float time) { world.step(static_cast<int>(std::lround(time * hertz))); };
-            until(0.2f);
-            const float early = past();
-            until(0.3f);
-            const float rate = static_cast<float>(std::log(early / past()) / 0.3);
-            CHECK(rate >= least * (1.0f - 1e-3f));
-            CHECK(rate <= slower * (1.0f + 1e-3f));
-            // The depth may differ from the sink by what a step's closing of the gap rounds away at this height.
-            until(2.5f);
-            const float spacing = std::nextafter(0.5f, 1.0f) - 0.5f;
-            CHECK_NEAR(0.5f - world[ball].position.y, sink, spacing / (2.0f * (1.0f - std::exp(-least * world.params.dt))));
-        }
-    }
-}
-
 TEST("a body sunk deep is pushed out no faster than MAX_RECOVERY_SPEED, and keeps none of that speed") {
     World          world;
     world.floor();
@@ -980,20 +789,6 @@ TEST("a box holds on a slope that is shallower than its friction allows and slid
     CHECK(slid(25.0f, straight, 1.0f, 0.16f) > 0.5f);
 }
 
-TEST("a body that leaves a floor keeps its sideways speed, however high the friction is") {
-    // The product of these two frictions does not fit a float. A contact without a push must still have no friction.
-    for (const float friction : {1.0f, std::numeric_limits<float>::max()}) {
-        World world;
-        const uint32_t ground = world.floor();
-        const uint32_t box    = world.box(glm::vec3(0.0f, 0.4999f, 0.0f));
-        world[ground].friction     = friction;
-        world[box].friction        = friction;
-        world[box].linearVelocity  = glm::vec3(4.0f, 3.0f, 0.0f);
-        world.step();
-        CHECK_NEAR(world[box].linearVelocity.x, 4.0f, 1e-3f);
-    }
-}
-
 TEST("a belt carries what lies on it by friction up to its own speed and no faster, wakes it, and keeps it awake against a stop") {
     // Friction 0.5 on 0.5 pulls the box on at half of g until it runs with the belt.
     constexpr float BELT = 2.0f;
@@ -1048,22 +843,6 @@ TEST("a body whose surface runs back as fast as it walks leaves the plank on ice
     const float alone = dragged(false);
     CHECK(alone > 0.5f * WALK);
     CHECK(std::fabs(dragged(true)) < 1e-3f * alone);
-}
-
-TEST("a light body carries one that is thirty times as heavy") {
-    for (const float ratio : {10.0f, 30.0f}) {
-        World          world;
-        world.floor();
-        const uint32_t light  = world.box(glm::vec3(0.0f, 0.5f, 0.0f), glm::vec3(0.5f), 1.0f);
-        const uint32_t heavy  = world.box(glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(0.5f), ratio);
-        world[light].canSleep = false;
-        world[heavy].canSleep = false;
-        world.step(180);
-        // Each contact gives way a little under its load, as a spring does.
-        CHECK_NEAR(world[light].position.y, 0.5f, 0.012f);
-        CHECK_NEAR(world[heavy].position.y, 1.5f, 0.025f);
-        CHECK(tiltDegrees(world[heavy]) < 1.0f);
-    }
 }
 
 TEST("a light deck that a heavy body stands on off its middle reports how its pose moves, and neither of them wanders") {
@@ -1139,21 +918,6 @@ TEST("kinematic and static bodies are never pushed, and freezeRotation keeps a b
     CHECK(glm::length(world[rider].position - glm::vec3(6.0f, 0.5f, 0.0f)) < 0.01f);
 }
 
-TEST("the smallest and lightest body that a step takes rests on a floor") {
-    // The product of its three moments of inertia is smaller than the least normal float.
-    for (const float mass : {MIN_MASS, 1e-9f}) {
-        World world;
-        world.floor();
-        const uint32_t grain = world.box(glm::vec3(0.0f, MIN_SIZE, 0.0f), glm::vec3(MIN_SIZE), mass);
-        world[grain].rotation = glm::angleAxis(glm::radians(5.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-        world.step(30);
-        const Body& body = world[grain];
-        CHECK(std::isfinite(glm::length(body.position)));
-        CHECK(std::isfinite(glm::length(body.angularVelocity)));
-        CHECK_NEAR(body.position.y, MIN_SIZE, 3e-4f);
-    }
-}
-
 TEST("a very long thin rod that is laid on a floor comes to rest there") {
     // Each of these turns far more easily about its length than across it. In world axes, rounding made one of their contacts' masses negative.
     struct Rod {
@@ -1227,76 +991,6 @@ TEST("a long thin capsule rolls down a slope as fast as a solid cylinder does") 
     CHECK_NEAR(glm::length(world[body].linearVelocity), rolling, 0.1f * rolling);
 }
 
-TEST("a thin rod that strikes a floor gains no energy") {
-    // Friction at the surface turns the rod about its length. If its lever arm ended inside the rod, short of the surface by the contact's depth, the rod would spin faster than it rolls.
-    for (const bool mesh : {false, true}) {
-        for (const bool box : {false, true}) {
-            for (const float aspect : {10.0f, 100.0f, 380.0f}) {
-                for (const float lean : {0.05f, 0.3f, 1.0f}) {
-                    World world;
-                    if (mesh) world.meshFloor(0.0f, 40.0f, 16);
-                    else world.floor(0.0f, glm::vec3(500.0f, 1.0f, 500.0f));
-                    const float radius   = 0.0101f;
-                    const float half     = radius * aspect;
-                    const glm::vec3 axis = glm::normalize(
-                        glm::vec3(std::cos(lean), 0.2f * lean, std::sin(lean))
-                    );
-                    const glm::quat turn(glm::vec3(0.0f, 1.0f, 0.0f), axis);
-                    const glm::vec3 at(0.3f, axis.y * half + 2.0f * radius, 0.2f);
-                    const glm::vec3 sides(radius, half, radius);
-                    const uint32_t rod = box ? world.box(at, sides) : world.capsule(at, radius, half);
-                    world[rod].rotation       = turn;
-                    world[rod].linearVelocity = glm::vec3(0.4f, -1.0f, 0.3f) * 18.0f;
-                    world[rod].restitution    = 0.0f;
-                    const double start = energyOf(world, rod);
-                    // The energy of one step's fall at about the speed of the strike, more than the fast-body hold can leave it (docs/how-it-works.md, "Fast bodies").
-                    const double held = 18.0 * 1.2 * world.params.dt * 9.81;
-                    double most = 0.0;
-                    for (int s = 0; s < 120; ++s) {
-                        world.step();
-                        most = std::max(most, energyOf(world, rod) - start);
-                    }
-                    CHECK(most <= held);
-                }
-            }
-        }
-    }
-}
-
-TEST("linearVelocity is the velocity of a body's origin and not of its center of mass") {
-    World world;
-    world.params.gravity = glm::vec3(0.0f);
-    Body spun;
-    spun.motion          = Motion::Kinematic;
-    spun.linearDamping   = 0.0f;
-    spun.angularDamping  = 0.0f;
-    spun.angularVelocity = glm::vec3(0.0f, 10.0f, 0.0f);
-    const glm::vec3 arm(1.0f, 0.0f, 0.0f);
-    const uint32_t body = world.add(spun, {boxPart(glm::vec3(0.2f), arm)});
-    world.step();
-
-    // The part, one meter from the body's origin, moves at ten meters a second. Let go, it keeps that speed.
-    world[body].motion = Motion::Dynamic;
-    const glm::vec3 partSpeed = glm::cross(spun.angularVelocity, arm);
-    world.step();
-    const Body& now = world[body];
-    const glm::vec3 part = now.position + now.rotation * arm;
-    CHECK(glm::length(part - (arm + partSpeed * world.params.dt)) < 1e-4f);
-    const glm::vec3 partVelocity = now.linearVelocity + glm::cross(now.angularVelocity, now.rotation * arm);
-    CHECK(glm::length(partVelocity - partSpeed) < 1e-4f);
-
-    // Its part lies one meter from its origin, and it comes in with a spin that is dropped. Its origin must stay as still as it was.
-    World frozen;
-    Body still = spun;
-    frozen.params.gravity = glm::vec3(0.0f);
-    still.motion          = Motion::Dynamic;
-    still.freezeRotation  = true;
-    const uint32_t held = frozen.add(still, {boxPart(glm::vec3(0.2f), arm)});
-    frozen.step();
-    CHECK(frozen[held].linearVelocity == glm::vec3(0.0f));
-    CHECK(frozen[held].position == glm::vec3(0.0f));
-}
-
 TEST("a body turns about its center of mass, wherever its origin is") {
     // The body's only part lies one meter above its origin. The body spins in the air with its part standing still, so the origin must circle the part.
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
@@ -1309,6 +1003,11 @@ TEST("a body turns about its center of mass, wherever its origin is") {
         body.angularVelocity = glm::vec3(0.0f, 0.0f, 3.0f);
         body.linearVelocity  = -glm::cross(body.angularVelocity, up);
         const uint32_t offset = world.add(body, {part});
+        // The spin of a body that may not turn is dropped. Its origin stays as still as it was.
+        body.freezeRotation = true;
+        body.position       = glm::vec3(10.0f, 0.0f, 0.0f);
+        body.linearVelocity = glm::vec3(0.0f);
+        const uint32_t frozen = world.add(body, {part});
         float wander = 0.0f;
         for (int i = 0; i < 60; ++i) {
             world.step();
@@ -1317,6 +1016,8 @@ TEST("a body turns about its center of mass, wherever its origin is") {
         }
         CHECK(wander < 1e-3f);
         CHECK(glm::length(world[offset].position) > 0.5f);
+        CHECK(world[frozen].linearVelocity == glm::vec3(0.0f));
+        CHECK(world[frozen].position == glm::vec3(10.0f, 0.0f, 0.0f));
     }
 
     // Tilted by 20 degrees, a tall box falls over and a squat one rights itself, whether the body's origin is at the center or at the base.

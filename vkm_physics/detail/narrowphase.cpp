@@ -1119,11 +1119,37 @@ Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float mar
     return apart && glm::dot(onPart - about[0], normal) > 0.0f && gap <= CORE_SIZE * least + CONTACT_TOLERANCE ? Meeting::Face : Meeting::PastEdge;
 }
 
+bool senseTriangle(const glm::vec3* corners, const SupportShape& shape, Contact& out) {
+    // From the center of the shape, where a float keeps the digits of a small gap.
+    const bool box           = shape.kind == SupportShape::Kind::Box;
+    const glm::vec3 center   = middleOf(shape);
+    const glm::vec3 about[3] = {corners[0] - center, corners[1] - center, corners[2] - center};
+
+    BoxShape held = shape.box;
+    held.center   = glm::vec3(0.0f);
+    const SupportShape polytope = box
+        ? supportOf(held)
+        : supportOf(CapsuleShape{shape.capsule.a - center, shape.capsule.b - center, 0.0f});
+    glm::vec3 onShape(0.0f);
+    glm::vec3 onTriangle(0.0f);
+    const bool apart = gjkNearest(polytope, supportOfPoints(about, 3), onShape, onTriangle);
+    if (apart && glm::length(onShape - onTriangle) > (box ? 0.0f : shape.capsule.radius)) return false;
+
+    float weight[3];
+    triangleWeights(about[0], about[1], about[2], weight);
+    const glm::vec3 nearest = about[0] * weight[0] + about[1] * weight[1] + about[2] * weight[2];
+    const float away        = glm::length(nearest);
+
+    out       = Contact{};
+    out.point = center + nearest;
+    if (away > CONTACT_TOLERANCE) out.normal = -nearest / away;
+    return true;
+}
+
 void contactTriangles(
     const glm::vec3* corners,
     size_t count,
     const SupportShape& shape,
-    bool firstOnly,
     TriangleScratch& scratch,
     std::vector<ContactManifold>& manifolds,
     float margin
@@ -1136,7 +1162,6 @@ void contactTriangles(
         const Meeting meeting = meetTriangle(shape, triangle, margin);
         if (meeting == Meeting::Face) scratch.met.push_back(triangle);
         if (meeting == Meeting::PastEdge) scratch.pastEdge.push_back(triangle);
-        if (firstOnly && !scratch.met.empty()) break;
     }
     dropFarSides(scratch.met, shape);
 

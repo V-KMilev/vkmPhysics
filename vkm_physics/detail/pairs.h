@@ -47,6 +47,26 @@ void narrowphase(Tick& tick, const StepContacts& last, Workers& workers);
 void findStirred(Tick& tick, const std::vector<Joint>& joints, const StepContacts& live, bool replayed);
 
 /**
+ * @brief How fast two bodies came together before the solve, which tells how hard they struck.
+ *
+ * @param tick   The step, with its caller's bodies as they were handed in.
+ * @param a      Index of one body.
+ * @param b      Index of the other.
+ * @param onA    Where the two touch, world space, with @p a where it stood as the step began.
+ * @param onB    The same with @p b where it stood.
+ * @param normal The normal there, from @p a to @p b.
+ * @return Their speed toward each other along the normal, m/s, zero or more.
+ */
+float closingSpeed(
+    const Tick& tick,
+    uint32_t a,
+    uint32_t b,
+    const glm::vec3& onA,
+    const glm::vec3& onB,
+    const glm::vec3& normal
+);
+
+/**
  * @brief After the solve, mark the pairs that touched, and list them and their contacts that touched (docs/how-it-works.md, "What touches").
  *
  * @param tick      The step, solved, with its caller's bodies as they were handed in.

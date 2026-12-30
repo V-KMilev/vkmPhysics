@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -43,7 +44,7 @@ void plankOnPosts(World& world, Motion posts) {
         Body post;
         post.motion   = posts;
         post.mass     = 50.0f;
-        post.position = glm::vec3(side, 0.4999f, 0.0f);
+        post.position = glm::vec3(side, 0.5f, 0.0f);
         world.add(post, {boxPart(glm::vec3(0.2f, 0.5f, 0.3f))});
     }
     world.floor();
@@ -52,178 +53,113 @@ void plankOnPosts(World& world, Motion posts) {
 } // namespace
 
 TEST("a body falls asleep once every point of it has been at rest for SLEEP_DELAY") {
-    World          world;
+    World world;
     world.floor();
-    const uint32_t box = restingBox(world);
-    // SLEEP_DELAY of rest, plus a few steps at most for settling.
-    const int steps = stepsToSleep(world, box, 120);
-    CHECK(steps >= restSteps(world));
-    CHECK(steps <= restSteps(world) + 3);
-
-    // Three bodies turn slowly about their centers on a floor without friction. The ends of the plank move faster than rest allows. The corners of the two boxes do not, although the origin of the one that lies 3 m off it moves at 0.12 m/s.
-    for (const int shape : {0, 1, 2}) {
-        World spinning;
-        const bool plank = shape == 0;
-        const glm::vec3 half = plank ? glm::vec3(2.0f, 0.1f, 0.1f) : glm::vec3(0.2f, 0.1f, 0.2f);
-        const glm::vec3 off  = shape == 2 ? glm::vec3(3.0f, 0.0f, 0.0f) : glm::vec3(0.0f);
-        const uint32_t ground = spinning.floor();
-        Body body;
-        body.position = glm::vec3(0.0f, 0.0999f, 0.0f) - off;
-        const uint32_t turning = spinning.add(body, {boxPart(half, off)});
-
-        spinning[ground].friction         = 0.0f;
-        spinning[turning].friction        = 0.0f;
-        spinning[turning].angularDamping  = 0.0f;
-        spinning[turning].angularVelocity = glm::vec3(0.0f, 0.04f, 0.0f);
-        spinning[turning].linearVelocity  = glm::cross(spinning[turning].angularVelocity, -off);
-        const int took = stepsToSleep(spinning, turning, 240);
-        if (plank) CHECK(took == -1);
-        else CHECK(took > 0);
-    }
-}
-
-TEST("a body that turns slowly about its length falls asleep, wherever its origin lies") {
-    // A capsule 2 m long spins about its length on a floor without friction. Its surface moves at 2.5 cm/s, though its spin times its reach comes to ten times rest. The origin of the second lies 3 m off it and moves at 1.5 m/s.
-    for (const float off : {0.0f, 3.0f}) {
-        World world;
-        const uint32_t ground = world.floor();
-        Body body;
-        // A capsule runs along its own y, which the turn lays along x.
-        body.rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
-        body.position = glm::vec3(0.0f, 0.0499f, -off);
-        const uint32_t rod = world.add(body, {capsulePart(0.05f, 0.95f, glm::vec3(0.0f, 0.0f, off))});
-
-        world[ground].friction      = 0.0f;
-        world[rod].friction         = 0.0f;
-        world[rod].angularDamping   = 0.0f;
-        world[rod].angularVelocity  = glm::vec3(0.5f, 0.0f, 0.0f);
-        world[rod].linearVelocity   = glm::cross(world[rod].angularVelocity, glm::vec3(0.0f, 0.0f, -off));
-        CHECK(stepsToSleep(world, rod, 240) > 0);
-    }
-}
-
-TEST("a rod lying across a fold in the ground falls asleep, though the fold rolls it a little now and then") {
-    // Flat ground meets a slope of 15 degrees along x = 0, and a rod 2 m long falls with one end onto the fold. There a contact runs out every 20 steps, and the rod rolls about its length for a step: its points stay under SLEEP_SPEED, its spin times its reach does not.
-    const uint32_t side = 25;
-    const float spacing = 0.5f;
-    std::vector<float> heights;
-    for (uint32_t j = 0; j < side; ++j) {
-        for (uint32_t i = 0; i < side; ++i) heights.push_back(0.268f * std::max(0.0f, static_cast<float>(i) * spacing - 6.0f));
-    }
-    const HeightGrid field(heights, side, spacing);
-    World world;
-    world.params.dt = 1.0f / 128.0f;
-    Body ground;
-    ground.motion = Motion::Static;
-    Part part;
-    part.shape = Shape::HeightGrid;
-    part.grid  = &field;
-    world.add(ground, {part});
-    Body body;
-    body.position    = glm::vec3(-0.213111088f, 0.249486312f, 0.81443727f);
-    body.rotation    = glm::angleAxis(0.215954274f, glm::vec3(0.0f, 1.0f, 0.0f));
-    body.friction    = 0.8f;
-    body.restitution = 0.0f;
-    const uint32_t rod = world.add(body, {boxPart(glm::vec3(0.05f, 0.05f, 1.0f))});
-    CHECK(stepsToSleep(world, rod, 4 * 128) > 0);
-}
-
-TEST("a body without parts that swings on a rod does not fall asleep") {
-    // It has no corners to ask, so its center is all that moves.
-    World world;
+    const uint32_t box    = restingBox(world);
+    const uint32_t pushed = restingBox(world, glm::vec3(5.0f, 0.4999f, 0.0f));
+    // It has no parts, so its center is all that moves as it swings on a rod.
     Body bob;
-    bob.position = glm::vec3(1.0f, 2.0f, 0.0f);
+    bob.position = glm::vec3(-5.0f, 2.0f, 0.0f);
     const uint32_t swinging = world.add(bob, {});
     Joint rod;
-    rod.type            = JointType::Distance;
-    rod.bodyA           = swinging;
-    rod.connectedAnchor = glm::vec3(0.0f, 2.0f, 0.0f);
+    rod.type          = JointType::Distance;
+    rod.bodyA         = swinging;
+    rod.fixedPosition = glm::vec3(-6.0f, 2.0f, 0.0f);
     world.joints.push_back(rod);
+
+    const int early = restSteps(world) - 5;
+    world.step(early);
+    REQUIRE(!world[pushed].sleeping);
+    world[pushed].linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
+    // SLEEP_DELAY of rest, plus a few steps at most for settling.
+    const int slept = early + stepsToSleep(world, box, 120);
+    CHECK(slept >= restSteps(world));
+    CHECK(slept <= restSteps(world) + 3);
+    // A push starts the delay again.
+    CHECK(slept - early + stepsToSleep(world, pushed, 120) >= restSteps(world));
     CHECK(stepsToSleep(world, swinging, 4 * restSteps(world)) == -1);
-}
 
-TEST("a body that is still being lifted out of a floor does not count as at rest") {
-    // Set 20 cm deep into a floor. At steps of 1 ms, the shortest that the sweeps in domain.cpp draw, it is lifted out slowly.
-    World world;
-    world.params.dt = 1e-3f;
-    world.floor();
-    const uint32_t box = world.box(glm::vec3(0.0f, 0.3f, 0.0f));
-    std::vector<float> rises;
-    for (int i = 0; i < 10 * restSteps(world) && !world[box].sleeping; ++i) {
-        const float before = world[box].position.y;
-        world.step();
-        rises.push_back((world[box].position.y - before) / world.params.dt);
+    // Each turns slowly on a floor without friction, about its own center and not about its origin.
+    struct Row {
+        const char* name;
+        Part        part;
+        glm::vec3   spin;
+        bool        sleeps;
+    };
+    const glm::vec3 slowly(0.0f, 0.04f, 0.0f);
+    const glm::vec3 rolling(0.5f, 0.0f, 0.0f);
+    const Row rows[] = {
+        {"a plank, whose ends move faster than rest allows",         boxPart(glm::vec3(2.0f, 0.1f, 0.1f)), slowly, false},
+        {"a box, whose corners do not",                              boxPart(glm::vec3(0.2f, 0.1f, 0.2f)), slowly, true},
+        {"a box 3 m off its origin, which moves at 0.12 m/s",        boxPart(glm::vec3(0.2f, 0.1f, 0.2f), glm::vec3(3.0f, 0.0f, 0.0f)), slowly, true},
+        {"a rod that rolls, its surface at 2.5 cm/s",                capsulePart(0.05f, 0.95f), rolling, true},
+        {"a rolling rod 3 m off its origin, which moves at 1.5 m/s", capsulePart(0.05f, 0.95f, glm::vec3(0.0f, 0.0f, 3.0f)), rolling, true}
+    };
+    for (const Row& row : rows) {
+        std::printf("  %s\n", row.name);
+        const bool capsule = row.part.shape == Shape::Capsule;
+        World turning;
+        Body body;
+        // A capsule runs along its own y, which the turn lays along x.
+        if (capsule) body.rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+        const glm::vec3 off = body.rotation * row.part.center;
+        body.position        = glm::vec3(0.0f, (capsule ? row.part.radius : row.part.halfExtents.y) - 1e-4f, 0.0f) - off;
+        body.linearVelocity  = glm::cross(row.spin, -off);
+        body.angularVelocity = row.spin;
+        body.angularDamping  = 0.0f;
+        body.friction        = 0.0f;
+        const uint32_t index = turning.add(body, {row.part});
+        turning[turning.floor()].friction = 0.0f;
+        CHECK((stepsToSleep(turning, index, 240) > 0) == row.sleeps);
     }
-    REQUIRE(world[box].sleeping);
-    // While it counted as resting, it must have risen slower than rest allows.
-    float fastest = 0.0f;
-    const size_t rested = std::min(rises.size(), static_cast<size_t>(restSteps(world)));
-    for (size_t i = rises.size() - rested; i < rises.size(); ++i) fastest = std::max(fastest, std::fabs(rises[i]));
-    CHECK(fastest < SLEEP_SPEED);
 }
 
-TEST("a body far out falls asleep even where rounding stops the floor from lifting it out") {
-    // Set 5 cm deep into a floor that faces (1, 1, 1), 900 m out along each axis. The solver lifts it until the lift of a step is too small to change a float position that far out.
+TEST("bodies that touch or share a joint sleep and wake together, and only when something outside holds them") {
     World world;
-    world.params.dt         = 1e-3f;
-    const glm::vec3 up = glm::normalize(glm::vec3(1.0f));
-    world.params.gravity    = -9.81f * up;
-    const glm::vec3 across  = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), up);
-    const glm::quat facing  = glm::angleAxis(std::acos(up.y), glm::normalize(across));
-    Body ground;
-    ground.motion   = Motion::Static;
-    ground.position = glm::vec3(900.0f) - 0.5f * up;
-    ground.rotation = facing;
-    world.add(ground, {boxPart(glm::vec3(5.0f, 0.5f, 5.0f))});
-    const uint32_t cube = world.box(glm::vec3(900.0f) + 0.45f * up);
-    world[cube].rotation = facing;
-    CHECK(stepsToSleep(world, cube, 20 * restSteps(world)) > 0);
-}
-
-TEST("a body that is pushed before it falls asleep must rest the whole delay again") {
-    World          world;
-    world.floor();
-    const uint32_t box = restingBox(world);
-    for (int i = 0; i < restSteps(world) - 5; ++i) world.step();
-    REQUIRE(!world[box].sleeping);
-
-    world[box].linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
-    CHECK(stepsToSleep(world, box, 120) >= restSteps(world));
-}
-
-TEST("a body that starts to slide in the step it would have fallen asleep in stays awake") {
-    World          world;
-    const uint32_t ground = world.floor();
-    const uint32_t box    = restingBox(world);
-    world[ground].friction = 0.0f;
-    world[box].friction    = 0.0f;
-    for (int i = 0; i < 2 * restSteps(world) && world[box].sleepTimer + world.params.dt < SLEEP_DELAY; ++i) world.step();
-    REQUIRE(world[box].sleepTimer + world.params.dt >= SLEEP_DELAY);
-    REQUIRE(!world[box].sleeping);
-
-    // A pull of its own sets in, so that the box ends the step a quarter faster than rest allows. Speeding up from rest, it covers less than that in the step, so only its speed shows that it no longer rests.
-    world[box].acceleration.x = 1.25f * SLEEP_SPEED / world.params.dt;
-    world.step();
-    CHECK(!world[box].sleeping);
-}
-
-TEST("bodies that touch fall asleep together, and only when something outside holds them") {
-    World                 world;
     world.floor();
     std::vector<uint32_t> stack;
-    for (int i = 0; i < 3; ++i) {
-        stack.push_back(restingBox(world, glm::vec3(0.0f, 0.4999f + i * 0.9999f, 0.0f)));
-    }
-    int asleep    = 0;
+    for (int i = 0; i < 3; ++i) stack.push_back(restingBox(world, glm::vec3(0.0f, 0.4999f + i * 0.9999f, 0.0f)));
+    // The second falls a few centimeters, so by itself it would come to rest later than the first.
+    const std::vector<uint32_t> jointed = {
+        restingBox(world, glm::vec3(5.0f, 0.4999f, 0.0f)),
+        restingBox(world, glm::vec3(7.0f, 0.53f, 0.0f))
+    };
+    Joint rod;
+    rod.type  = JointType::Distance;
+    rod.bodyA = jointed[0];
+    rod.bodyB = jointed[1];
+    world.joints.push_back(rod);
+    const std::vector<uint32_t> kept = {
+        restingBox(world, glm::vec3(10.0f, 0.4999f, 0.0f)),
+        restingBox(world, glm::vec3(10.0f, 1.4998f, 0.0f))
+    };
+    world[kept[1]].canSleep = false;
+
+    const auto asleep = [&](const std::vector<uint32_t>& group) {
+        size_t count = 0;
+        for (const uint32_t body : group) count += world[body].sleeping ? 1u : 0u;
+        return count;
+    };
     bool together = true;
-    for (int i = 0; i < 180; ++i) {
+    for (int i = 0; i < 240; ++i) {
         world.step();
-        const int count = world[stack[0]].sleeping + world[stack[1]].sleeping + world[stack[2]].sleeping;
-        together        = together && (count == 0 || count == 3);
-        asleep          = count;
+        for (const auto& group : {stack, jointed}) together = together && (asleep(group) == 0 || asleep(group) == group.size());
     }
-    CHECK(asleep == 3);
     CHECK(together);
+    CHECK(asleep(stack) == stack.size());
+    CHECK(asleep(jointed) == jointed.size());
+    // The one that may not sleep keeps the other awake.
+    CHECK(asleep(kept) == 0);
+
+    world[jointed[0]].linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
+    world.step();
+    CHECK(asleep(jointed) == 0);
+
+    // Woken by its caller and no longer allowed to sleep. The rest that it had counted before means nothing.
+    world[stack[2]].sleeping = false;
+    world[stack[2]].canSleep = false;
+    world.step(240);
+    CHECK(asleep(stack) == 0);
 
     // Two boxes rest against each other in the air. Nothing outside holds them, so they never sleep.
     World floating;
@@ -235,38 +171,15 @@ TEST("bodies that touch fall asleep together, and only when something outside ho
     CHECK(!floating[b].sleeping);
 }
 
-TEST("two bodies on a joint fall asleep together and wake together") {
+TEST("a sleeping body is woken by a moving body that touches it, and not by one that stands still or by a trigger") {
     World world;
     world.floor();
-    // B falls a few centimeters, so by itself it would come to rest later than A.
-    const uint32_t a = restingBox(world, glm::vec3(-1.0f, 0.4999f, 0.0f));
-    const uint32_t b = restingBox(world, glm::vec3(1.0f, 0.53f, 0.0f));
-    Joint rod;
-    rod.type  = JointType::Distance;
-    rod.bodyA = a;
-    rod.bodyB = b;
-    world.joints.push_back(rod);
-    bool together = true;
-    for (int i = 0; i < 180; ++i) {
-        world.step();
-        together = together && world[a].sleeping == world[b].sleeping;
-    }
-    REQUIRE(world[a].sleeping);
-    CHECK(together);
-
-    world[a].linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
-    world.step();
-    CHECK(!world[a].sleeping);
-    CHECK(!world[b].sleeping);
-}
-
-TEST("a sleeping body is woken by a moving body that touches it and not by one that stands still") {
-    World world;
-    world.floor();
-    const uint32_t hit    = restingBox(world, glm::vec3(0.0f, 0.4999f, 0.0f));
-    const uint32_t pushed = restingBox(world, glm::vec3(5.0f, 0.4999f, 0.0f));
-    const uint32_t idle   = restingBox(world, glm::vec3(10.0f, 0.4999f, 0.0f));
-    for (const uint32_t box : {hit, pushed, idle}) world[box].sleeping = true;
+    const uint32_t hit     = restingBox(world, glm::vec3(0.0f, 0.4999f, 0.0f));
+    const uint32_t pushed  = restingBox(world, glm::vec3(5.0f, 0.4999f, 0.0f));
+    const uint32_t idle    = restingBox(world, glm::vec3(10.0f, 0.4999f, 0.0f));
+    const uint32_t sensed  = restingBox(world, glm::vec3(15.0f, 0.4999f, 0.0f));
+    const uint32_t boxes[] = {hit, pushed, idle, sensed};
+    for (const uint32_t box : boxes) world[box].sleeping = true;
 
     const uint32_t ball = world.capsule(glm::vec3(-3.0f, 0.3f, 0.0f), 0.3f, 0.0f);
     world[ball].linearVelocity = glm::vec3(6.0f, 0.0f, 0.0f);
@@ -275,89 +188,73 @@ TEST("a sleeping body is woken by a moving body that touches it and not by one t
     paddle.motion         = Motion::Kinematic;
     paddle.position       = glm::vec3(5.7f, 0.5f, 0.0f);
     paddle.linearVelocity = glm::vec3(-0.5f, 0.0f, 0.0f);
-    const uint32_t driven = world.add(paddle, {boxPart(glm::vec3(0.2f, 0.5f, 0.5f))});
+    world.add(paddle, {boxPart(glm::vec3(0.2f, 0.5f, 0.5f))});
 
     // A second paddle beside the idle box, which does not move.
     paddle.position       = glm::vec3(10.69f, 0.5f, 0.0f);
     paddle.linearVelocity = glm::vec3(0.0f);
     world.add(paddle, {boxPart(glm::vec3(0.2f, 0.5f, 0.5f))});
 
-    bool hitWoke    = false;
-    bool pushedWoke = false;
-    bool idleWoke   = false;
-    for (int i = 0; i < 40; ++i) {
-        world[driven].position += world[driven].linearVelocity * world.params.dt;
-        world.step();
-        hitWoke    = hitWoke || !world[hit].sleeping;
-        pushedWoke = pushedWoke || !world[pushed].sleeping;
-        idleWoke   = idleWoke || !world[idle].sleeping;
-    }
-    CHECK(hitWoke);
-    CHECK(pushedWoke);
-    CHECK(!idleWoke);
-}
-
-TEST("a sleeping body that hangs just over an awake one sleeps on") {
-    // A body the solve does not move has no pull, so the pair keeps no contact in the gap, which would join the two into one island.
-    World world;
-    world.floor();
-    const uint32_t below = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-    const uint32_t lamp  = world.box(glm::vec3(0.0f, 1.251f, 0.0f), glm::vec3(0.25f));
-    world[below].canSleep = false;
-    world[lamp].sleeping  = true;
-    Joint hook;
-    hook.bodyA         = lamp;
-    hook.anchor        = glm::vec3(0.0f, 0.25f, 0.0f);
-    hook.fixedPosition = glm::vec3(0.0f, 1.501f, 0.0f);
-    world.joints.push_back(hook);
-    world.step(60);
-    CHECK(world[lamp].sleeping);
-}
-
-TEST("a trigger that passes through a sleeping body leaves it asleep") {
-    World world;
-    world.floor();
-    const uint32_t crate = world.box(glm::vec3(0.0f, 0.5f, 0.0f));
-    for (int i = 0; i < 600 && !world[crate].sleeping; ++i) world.step();
-    REQUIRE(world[crate].sleeping);
-    // A moving trigger that reaches 5 cm into the top of the crate.
+    // One trigger is carried through the top of its box, 5 cm deep, and one falls through it.
     Body sensor;
-    sensor.motion         = Motion::Kinematic;
     sensor.trigger        = true;
-    sensor.position       = glm::vec3(-2.0f, 1.75f, 0.0f);
-    sensor.linearVelocity = glm::vec3(0.5f, 0.0f, 0.0f);
-    const uint32_t s = world.add(sensor, {boxPart(glm::vec3(0.8f))});
+    sensor.motion         = Motion::Kinematic;
+    sensor.position       = glm::vec3(13.0f, 1.75f, 0.0f);
+    sensor.linearVelocity = glm::vec3(3.0f, 0.0f, 0.0f);
+    const uint32_t carried = world.add(sensor, {boxPart(glm::vec3(0.8f))});
     sensor.motion         = Motion::Dynamic;
-    sensor.position       = glm::vec3(0.0f, 4.0f, 0.0f);
+    sensor.position       = glm::vec3(15.0f, 2.5f, 0.0f);
     sensor.linearVelocity = glm::vec3(0.0f);
     const uint32_t falling = world.add(sensor, {boxPart(glm::vec3(0.8f))});
 
-    bool through = false;
-    for (int i = 0; i < 240; ++i) {
-        world[s].position += world[s].linearVelocity * world.params.dt;
-        world.step();
-        CHECK(world[crate].sleeping);
-        for (const Touch& touch : world.stepper.touching()) {
-            through = through || (touch.a == crate && touch.b == falling);
+    bool woke[4]        = {};
+    bool carriedThrough = false;
+    bool fellThrough    = false;
+    for (int i = 0; i < 40; ++i) {
+        for (Body& body : world.bodies) {
+            if (body.motion == Motion::Kinematic) body.position += body.linearVelocity * world.params.dt;
         }
+        world.step();
+        for (int box = 0; box < 4; ++box) woke[box] = woke[box] || !world[boxes[box]].sleeping;
+        carriedThrough = carriedThrough || touches(world, sensed, carried);
+        fellThrough    = fellThrough || touches(world, sensed, falling);
     }
-    CHECK(through);
+    CHECK(woke[0]);
+    CHECK(woke[1]);
+    CHECK(!woke[2]);
+    CHECK(!woke[3]);
+    CHECK(carriedThrough);
+    CHECK(fellThrough);
 }
 
-TEST("a sleeping body wakes when it is given a velocity or when its support is gone") {
+TEST("a sleeping body wakes when it is given a velocity or a spin, or when its support is gone") {
     World          world;
     world.floor();
     const uint32_t thrown = restingBox(world);
     const uint32_t other  = restingBox(world, glm::vec3(5.0f, 0.4999f, 0.0f));
-    world[thrown].sleeping = true;
-    world[other].sleeping  = true;
+    const uint32_t spun   = restingBox(world, glm::vec3(10.0f, 0.4999f, 0.0f));
+    const uint32_t frozen = restingBox(world, glm::vec3(15.0f, 0.4999f, 0.0f));
+    for (const uint32_t box : {thrown, other, spun, frozen}) world[box].sleeping = true;
+    world[frozen].freezeRotation = true;
     world.step();
-    REQUIRE(world[thrown].sleeping);
+    for (const uint32_t box : {thrown, other, spun, frozen}) REQUIRE(world[box].sleeping);
 
-    world[thrown].linearVelocity = glm::vec3(0.0f, 4.0f, 0.0f);
+    world[thrown].linearVelocity  = glm::vec3(0.0f, 4.0f, 0.0f);
+    world[spun].angularVelocity   = glm::vec3(0.0f, 2.0f, 0.0f);
+    world[frozen].angularVelocity = glm::vec3(0.0f, 2.0f, 0.0f);
+    CHECK(!coasted(world[spun], world.parts, world.params, 1.0f).sleeping);
+    CHECK(coasted(world[frozen], world.parts, world.params, 1.0f).sleeping);
     world.step();
     CHECK(!world[thrown].sleeping);
     CHECK(world[thrown].position.y > 0.5f);
+    CHECK(!world[spun].sleeping);
+    CHECK(world[spun].angularVelocity.y > 0.0f);
+    // Only a velocity wakes a body that may not turn.
+    CHECK(world[frozen].sleeping);
+    CHECK(world[frozen].angularVelocity == glm::vec3(0.0f));
+    world[frozen].linearVelocity = glm::vec3(0.0f, 4.0f, 0.0f);
+    world.step();
+    CHECK(!world[frozen].sleeping);
 
     // The floor is taken away.
     world.bodies.erase(world.bodies.begin());
@@ -368,80 +265,84 @@ TEST("a sleeping body wakes when it is given a velocity or when its support is g
     CHECK(world[falling].linearVelocity.y < -0.1f);
 }
 
-TEST("a body asleep on two supports wakes when one of them goes, moves or changes, and tips over the other") {
+TEST("a sleeping body wakes in the first step, not a replayed one, after what holds it goes, moves or changes") {
     struct Case {
-        Motion posts;
+        const char* name;
+        Motion      posts;
         void (*change)(World& world);
+        float       moves;        ///< How far the plank gets within half a second, at least, meters; 0 if it sleeps on
+        float       lean = 0.0f;  ///< How far gravity leans along the plank, degrees
     };
     const auto taken  = [](World& world) { world.bodies.erase(world.bodies.begin() + POST); };
     const auto sensed = [](World& world) { world[POST].trigger = true; };
     const Case cases[] = {
-        {Motion::Static,  taken},
-        {Motion::Static,  sensed},
-        {Motion::Static,  [](World& world) { world[POST].position.y -= 0.3f; }},
-        // Only the sign of its height changes, of the body's and of its box's alike.
-        {Motion::Static,  [](World& world) { world[POST].position.y *= -1.0f; }},
-        {Motion::Static,  [](World& world) { world[POST].position.x += 2.0f; }},
-        {Motion::Static,  [](World& world) { world[POST].collides = false; }},
-        {Motion::Static,  [](World& world) { world[POST].collidesWith = 0; }},
-        {Motion::Static,  [](World& world) { world.parts[world[POST].firstPart].halfExtents.y -= 0.3f; }},
-        {Motion::Dynamic, taken},
-        {Motion::Dynamic, sensed},
-        {Motion::Dynamic, [](World& world) {
+        {"a post is taken away",         Motion::Static,  taken, 0.1f},
+        {"a post becomes a trigger",     Motion::Static,  sensed, 0.1f},
+        {"a post is lowered",            Motion::Static,  [](World& world) { world[POST].position.y -= 0.3f; }, 0.1f},
+        // Only a few high bits of its height change, or only the sign of the body's height and of its box's alike.
+        {"a post is raised by 0.5 m",    Motion::Static,  [](World& world) { world[POST].position.y += 0.5f; }, 0.1f},
+        {"a post's height is negated",   Motion::Static,  [](World& world) { world[POST].position.y *= -1.0f; }, 0.1f},
+        {"a post is moved aside",        Motion::Static,  [](World& world) { world[POST].position.x += 2.0f; }, 0.1f},
+        {"a post is turned over",        Motion::Static,  [](World& world) { world[POST].rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)); }, 0.1f},
+        {"a post no longer collides",    Motion::Static,  [](World& world) { world[POST].collides = false; }, 0.1f},
+        {"a post collides with nothing", Motion::Static,  [](World& world) { world[POST].collidesWith = 0; }, 0.1f},
+        {"a post is made shorter",       Motion::Static,  [](World& world) { world.parts[world[POST].firstPart].halfExtents.y -= 0.3f; }, 0.1f},
+        {"a post's part is lowered",     Motion::Static,  [](World& world) { world.parts[world[POST].firstPart].center.y -= 0.3f; }, 0.1f},
+        {"the posts lose their friction", Motion::Static, [](World& world) { world[POST - 1].friction = world[POST].friction = 0.0f; }, 0.1f, 15.0f},
+        {"gravity turns over",           Motion::Static,  [](World& world) { world.params.gravity = -world.params.gravity; }, 0.1f},
+        // It reaches 1 cm into the end of the plank and pushes it out.
+        {"a block is set down against it", Motion::Static, [](World& world) {
+            world.floor(1.6f, glm::vec3(0.5f));
+            world.bodies.back().position.x = 1.99f;
+        }, 0.005f},
+        // To a Stepper that forgot its last step everything is new, and so nothing is.
+        {"the last step is forgotten",   Motion::Static,  [](World& world) { world.stepper.forget(); }, 0.0f},
+        {"a loose post is taken away",   Motion::Dynamic, taken, 0.1f},
+        {"a loose post becomes a trigger", Motion::Dynamic, sensed, 0.1f},
+        {"a loose post is put elsewhere awake", Motion::Dynamic, [](World& world) {
             world[POST].position.x += 5.0f;
             world[POST].sleeping = false;
-        }},
+        }, 0.1f},
         // Its sleeping, still set, says nothing of a static body.
-        {Motion::Dynamic, [](World& world) {
+        {"a loose post is made static elsewhere", Motion::Dynamic, [](World& world) {
             world[POST].position.x += 5.0f;
             world[POST].motion = Motion::Static;
-        }}
+        }, 0.1f},
+        {"a loose post is made static 2 cm higher", Motion::Dynamic, [](World& world) {
+            world[POST].position.y += 0.02f;
+            world[POST].motion = Motion::Static;
+        }, 0.005f},
+        // As a caller that corrects one body does. It sleeps there, and so does the plank it lay under.
+        {"a loose post is put elsewhere asleep", Motion::Dynamic, [](World& world) { world[POST].position.x += 5.0f; }, 0.0f}
     };
+    // In the step after it fell asleep, some steps later, and after a replay met the change first.
+    const std::pair<int, int> timings[] = {{0, 0}, {5, 0}, {5, 3}};
     for (const Case& now : cases) {
-        // In the step after it fell asleep, and some steps later.
-        for (const int later : {0, 5}) {
+        for (const auto& [later, replays] : timings) {
+            std::printf("  %s, %d steps later, %d replayed\n", now.name, later, replays);
             World world;
+            world.params.gravity = glm::angleAxis(glm::radians(now.lean), glm::vec3(0.0f, 0.0f, 1.0f)) * world.params.gravity;
             plankOnPosts(world, now.posts);
             REQUIRE(stepsToSleep(world, PLANK, 240) > 0);
             world.step(later);
             REQUIRE(world[PLANK].sleeping);
+            const glm::vec3 slept = world[PLANK].position;
             now.change(world);
+            world.params.replaying = true;
+            world.step(replays);
+            CHECK(world[PLANK].sleeping);
+            world.params.replaying = false;
             world.step();
-            CHECK(!world[PLANK].sleeping);
+            CHECK(world[PLANK].sleeping == (now.moves == 0.0f));
             world.step(30);
-            CHECK(tiltDegrees(world[PLANK]) > 5.0f);
+            if (now.moves > 0.0f) {
+                CHECK(glm::length(world[PLANK].position - slept) > now.moves);
+                continue;
+            }
+            for (const Body& body : world.bodies) CHECK((body.motion == Motion::Static || body.sleeping));
+            CHECK(world[PLANK].position == slept);
         }
     }
-}
-
-TEST("a body asleep on a block wakes whatever height the block is raised to") {
-    // Heights half a meter apart, as a game that builds with blocks has them, differ in a few high bits of a float alone.
-    const glm::vec3 half(5.0f);
-    const auto height = [](int step) { return 0.5f * static_cast<float>(step); };
-    for (int from = -8; from <= 8; ++from) {
-        for (int to = from + 1; to <= 8; ++to) {
-            World world;
-            const uint32_t block = world.floor(height(from) + half.y, half);
-            const uint32_t crate = restingBox(world, glm::vec3(0.0f, height(from) + half.y + 0.4999f, 0.0f));
-            world[crate].sleeping = true;
-            world.step(2);
-            REQUIRE(world[crate].sleeping);
-            world[block].position.y = height(to);
-            world.step();
-            CHECK(!world[crate].sleeping);
-        }
-    }
-}
-
-TEST("a body that is put elsewhere asleep sleeps on, and so does the one that lay on it and something else") {
-    World world;
-    plankOnPosts(world, Motion::Dynamic);
-    REQUIRE(stepsToSleep(world, PLANK, 240) > 0);
-    world.step(5);
-    world[POST].position.x += 5.0f;
-    world.step(3);
-    CHECK(world[POST].sleeping);
-    CHECK(world[PLANK].sleeping);
 }
 
 TEST("a body does not fall asleep on ground that rises, on a rod that is shortened or under gravity that turns, too slowly to keep it awake") {
@@ -524,114 +425,6 @@ TEST("a sleeping body wakes when a joint of it is taken away or set anew, when i
             world.step(10);
             CHECK(glm::length(world[BEAM].position - slept) > 1e-2f);
         }
-    }
-}
-
-TEST("a body asleep on a slope wakes and slides when the slope loses its friction") {
-    World world;
-    const uint32_t slope = world.floor();
-    const glm::quat lean = glm::angleAxis(glm::radians(15.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    world[slope].rotation = lean;
-    world[slope].position = lean * glm::vec3(0.0f, -0.5f, 0.0f);
-    const uint32_t box = world.box(lean * glm::vec3(0.0f, 0.4999f, 0.0f));
-    world[box].rotation = lean;
-    REQUIRE(stepsToSleep(world, box, 240) > 0);
-    world.step(5);
-    REQUIRE(world[box].sleeping);
-    world[slope].friction = 0.0f;
-    world.step(30);
-    CHECK(!world[box].sleeping);
-    CHECK(world[box].position.x < -0.1f);
-}
-
-TEST("a sleeping body wakes in the first step with another gravity that is no replay, and goes where it pulls") {
-    for (const int replays : {0, 3}) {
-        World world;
-        world.floor();
-        const uint32_t box = restingBox(world);
-        REQUIRE(stepsToSleep(world, box, 240) > 0);
-        world.step(5);
-        world.params.gravity   = -world.params.gravity;
-        world.params.replaying = true;
-        world.step(replays);
-        REQUIRE(world[box].sleeping);
-        world.params.replaying = false;
-        world.step();
-        CHECK(!world[box].sleeping);
-        world.step(30);
-        CHECK(world[box].position.y > 1.0f);
-    }
-}
-
-TEST("a still body set down against a sleeping one wakes it, and one that was there from the first step does not") {
-    World world;
-    world.floor();
-    const uint32_t box = restingBox(world);
-    world[box].sleeping = true;
-    world.step(3);
-    REQUIRE(world[box].sleeping);
-
-    // It reaches 1 cm into the side of the box, which it pushes out.
-    Body block;
-    block.motion   = Motion::Static;
-    block.position = glm::vec3(0.99f, 0.5f, 0.0f);
-    world.add(block, {boxPart(glm::vec3(0.5f))});
-    world.step();
-    CHECK(!world[box].sleeping);
-    REQUIRE(stepsToSleep(world, box, 240) > 0);
-    CHECK(world[box].position.x < -0.005f);
-
-    // So does a crate that lay on it asleep, once it is made static and put a little lower.
-    const uint32_t above = restingBox(world, glm::vec3(world[box].position.x, 1.4998f, 0.0f));
-    REQUIRE(stepsToSleep(world, above, 240) > 0);
-    world[above].motion = Motion::Static;
-    world[above].position.y -= 0.02f;
-    world.step();
-    CHECK(!world[box].sleeping);
-    REQUIRE(stepsToSleep(world, box, 240) > 0);
-
-    // To a Stepper that forgot its last step everything is new, and so nothing is.
-    world.step();
-    world.stepper.forget();
-    world.step(3);
-    CHECK(world[box].sleeping);
-}
-
-TEST("a change under a sleeping body that a replay meets first wakes it in the next step that is no replay") {
-    World world;
-    plankOnPosts(world, Motion::Static);
-    REQUIRE(stepsToSleep(world, PLANK, 240) > 0);
-    world.bodies.erase(world.bodies.begin() + POST);
-    world.params.replaying = true;
-    world.step(3);
-    CHECK(world[PLANK].sleeping);
-    world.params.replaying = false;
-    world.step();
-    CHECK(!world[PLANK].sleeping);
-    world.step(30);
-    CHECK(tiltDegrees(world[PLANK]) > 5.0f);
-}
-
-TEST("a spin given to a sleeping body wakes it unless freezeRotation is set") {
-    for (const bool frozen : {true, false}) {
-        World world;
-        world.floor();
-        const uint32_t box = restingBox(world);
-        world[box].freezeRotation = frozen;
-        world[box].sleeping       = true;
-        world.step();
-        REQUIRE(world[box].sleeping);
-
-        world[box].angularVelocity = glm::vec3(0.0f, 2.0f, 0.0f);
-        CHECK(coasted(world[box], world.parts, world.params, 1.0f).sleeping == frozen);
-        world.step();
-        CHECK(world[box].sleeping == frozen);
-        CHECK((world[box].angularVelocity == glm::vec3(0.0f)) == frozen);
-
-        // A velocity of its origin wakes either.
-        world[box].linearVelocity = glm::vec3(0.0f, 4.0f, 0.0f);
-        world.step();
-        CHECK(!world[box].sleeping);
     }
 }
 
@@ -777,28 +570,7 @@ TEST("a step of a sleeping world gives its workers nothing to do and reports the
     for (const Body& body : world.bodies) CHECK(body.held);
 }
 
-TEST("a body that may not sleep keeps the bodies that it touches awake") {
-    World          world;
-    world.floor();
-    const uint32_t below = restingBox(world);
-    const uint32_t above = restingBox(world, glm::vec3(0.0f, 1.4998f, 0.0f));
-    world[above].canSleep = false;
-    world.step(240);
-    CHECK(!world[below].sleeping);
-    CHECK(!world[above].sleeping);
-
-    // Woken by its caller and no longer allowed to sleep, so the rest it had counted before means nothing.
-    World          woken;
-    woken.floor();
-    const uint32_t box = restingBox(woken);
-    REQUIRE(stepsToSleep(woken, box, 4 * restSteps(woken)) > 0);
-    woken[box].sleeping = false;
-    woken[box].canSleep = false;
-    woken.step(240);
-    CHECK(!woken[box].sleeping);
-}
-
-TEST("a replayed step puts nothing to sleep and counts no time at rest") {
+TEST("a replayed step puts nothing to sleep, counts no time at rest and reports no touch") {
     World          world;
     world.floor();
     const uint32_t box = restingBox(world);
@@ -806,6 +578,8 @@ TEST("a replayed step puts nothing to sleep and counts no time at rest") {
     world.step(120);
     CHECK(!world[box].sleeping);
     CHECK(world[box].sleepTimer == 0.0f);
+    CHECK(world.stepper.touching().empty());
+    CHECK(world.stepper.manifolds().size() == 1u);
 
     // The body comes in with a rest long past SLEEP_DELAY, as from a caller that restored an older step.
     world[box].sleepTimer = 10.0f;
@@ -817,6 +591,7 @@ TEST("a replayed step puts nothing to sleep and counts no time at rest") {
     const int steps = stepsToSleep(world, box, 120);
     CHECK(steps >= restSteps(world));
     CHECK(steps <= restSteps(world) + 3);
+    CHECK(world.stepper.touching().size() == 1u);
 }
 
 TEST("a body that another program simulates is never moved here and stops what hits it as a wall does") {

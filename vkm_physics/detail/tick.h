@@ -144,6 +144,13 @@ struct CoreRun {
     AABB      swept;                                ///< The box around the path of its core
 };
 
+/// How a body that may cross another goes through the step.
+struct SweptProxy {
+    AABB      bounds;                      ///< The box around everything it goes through
+    glm::vec3 by    = {0.0f, 0.0f, 0.0f};  ///< How far it moves, meters. Zero for one that its caller moves, whose bounds hold the whole move
+    uint32_t  proxy = 0;
+};
+
 /**
  * @brief One island as the solve works it, or every island with no contact and no joint: arrays of its own, so that islands on different threads share nothing (docs/how-it-works.md, "Islands on threads").
  *
@@ -181,6 +188,7 @@ struct Tick {
     std::vector<ColliderProxy> proxies;             ///< Each body that collides, as the broadphase and the narrowphase read it
     std::vector<uint32_t>      proxyOf;             ///< Each body's place in proxies, or NO_PROXY
     std::vector<uint32_t>      barriers;            ///< The proxies of bodies that no contact pushes (static, kinematic, or not simulated) and that are not triggers. The hold sorts them along axis
+    bool                       hasTrigger = false;  ///< Whether any of proxies is a trigger
     std::vector<BoxShape>      shapeBoxes;          ///< The boxes of every proxy, one after another
     std::vector<AABB>          shapeBoxBounds;      ///< The world bound of each
     std::vector<CapsuleShape>  shapeCapsules;       ///< The capsules of every proxy, one after another
@@ -224,6 +232,10 @@ struct Tick {
     std::vector<uint32_t> coreOrder;      ///< Places in cores, sorted along axis
     std::vector<float>    coreDepth;      ///< How deep each body lay in what no contact pushes as the step began (holdFastBodies)
     std::vector<uint32_t> holdTriangles;  ///< Scratch: the triangles near a fast part's move (holdFastBodies)
+
+    std::vector<uint32_t>   fast;             ///< The proxies, in rising order, of the bodies with a part that moved further than its core's radius, triggers too, and with a trigger in the world those that their caller moved (holdFastBodies)
+    std::vector<SweptProxy> swept;            ///< Scratch: the fast bodies, sorted along axis (listCrossings)
+    NarrowphaseChunk        crossingScratch;  ///< Scratch: the triangles near a fast body's move (listCrossings)
 };
 
 } // namespace Vkm::Physics
