@@ -26,25 +26,13 @@
 #include "vkm_physics/stepper.h"
 #include "vkm_physics/workers.h"
 
+#include "vkm_test/sanitizer.h"
 #include "vkm_test/scratch.h"
-
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
-#define VKM_PHYSICS_SANITIZED 1
-#endif
-#endif
-#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
-#define VKM_PHYSICS_SANITIZED 1
-#endif
 
 // Not Vkm::Test, which has a Body too.
 namespace Vkm::PhysicsTest {
 
-#ifdef VKM_PHYSICS_SANITIZED
-constexpr bool SANITIZED = true;  ///< Built with a sanitizer, under which each step takes far longer
-#else
-constexpr bool SANITIZED = false;
-#endif
+constexpr bool SANITIZED = VKM_TEST_SANITIZED();  ///< Built with a sanitizer, under which each step takes far longer
 
 /// Skip a long test that steps on one thread when a sanitizer is on.
 inline void skipSanitized() {
