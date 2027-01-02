@@ -108,7 +108,7 @@ Level geometry is a part of a static or kinematic body. No `Dynamic` body is mad
 - **`TriangleMesh`** is a set of triangles that never changes. To change the ground, build another mesh. Triangles that meet must hold the corners they share to the bit, as copied positions do: an edge whose corners differ acts as a free edge.
 - **`HeightGrid`** is a square grid of heights. `write` changes rectangles of it, as a brush or a dig does.
 
-A part points to its mesh or grid. Keep the object at its address, and unchanged, while a step or a cast reads it. Contacts push a body out of a triangle's front only. Make a floor one mesh or one grid where you can: where two boxes lie side by side, a fast body can bump on the seam between them.
+A part points to its mesh or grid. Keep the object at its address, and unchanged, while a step or a cast reads it. Contacts push a body out of a triangle's front only. Make a floor one mesh or one grid where you can: where two boxes lie side by side, a ball or a capsule rolls over the seam, but a fast crate can bump on it.
 
 More: [ground made of triangles](docs/how-it-works.md#ground-made-of-triangles).
 

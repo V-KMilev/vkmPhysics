@@ -33,7 +33,7 @@ using Vkm::Test::skip;
 namespace {
 
 void busyWorld(World& world) {
-    // A world that keeps every stage of a step busy: boxes, capsules and balls fall onto a floor and a ramp of triangles, a chain hangs, and a kinematic paddle sweeps through.
+    // A world that keeps every stage of a step busy: boxes, capsules and balls fall onto a floor and a ramp of triangles, others roll over the seams of a stage of tiles, a chain hangs, and a kinematic paddle sweeps through.
     world.floor();
     const uint32_t ramp = world.meshFloor(1.5f, 6.0f, 6);
     world[ramp].position = glm::vec3(8.0f, 1.5f, 0.0f);
@@ -57,6 +57,20 @@ void busyWorld(World& world) {
     for (int i = 0; i < 6; ++i) world.box(glm::vec3(8.0f + 0.3f * i, 4.0f + 0.9f * i, 0.0f), glm::vec3(0.3f));
     // Their bounds all start at the same x. The broadphase must break that tie by id and not by the order the bodies came in.
     for (int i = 0; i < 4; ++i) world.box(glm::vec3(-9.0f, 0.5f + i * 0.999f, 3.0f));
+
+    for (int x = 0; x < 12; ++x) {
+        for (int z = 0; z < 4; ++z) {
+            Body tile;
+            tile.motion   = Motion::Static;
+            tile.position = glm::vec3(-6.0f + x, 0.25f, -20.0f + z);
+            world.add(tile, {boxPart(glm::vec3(0.5f, 0.25f, 0.5f))});
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        const uint32_t body = world.capsule(glm::vec3(-6.0f + i, 0.75f, -19.7f + 0.5f * i), 0.25f, i % 2 * 0.3f);
+        world[body].rotation       = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        world[body].linearVelocity = glm::vec3(1.0f + i, 0.0f, 0.1f * i);
+    }
 
     // Four links that hang from a fixed point.
     uint32_t previous = NO_BODY;
@@ -168,7 +182,7 @@ void restingWorld(World& world) {
 
 TEST("a busy world ends at the same recorded bits in every build") {
     // A recorded result. A change that moves where a step lands records it again and says so in its commit (CONTRIBUTING.md).
-    constexpr uint64_t LANDS = 0x3c1296f7d43bdb40;
+    constexpr uint64_t LANDS = 0x9b82b883d25220f4;
     World world;
     busyWorld(world);
     run(world, 300, world.serial);

@@ -937,6 +937,116 @@ TEST("what lies awake across a seam of the ground, flat or in a valley, lies sti
     }
 }
 
+TEST("a ball and a lying capsule roll over the seams of a floor of tiles as over one floor, slow or fast, straight or slanting") {
+    const float radius = 0.25f;
+    struct Floor {
+        const char* name;
+        bool        boxes;
+        bool        meshes;
+    };
+    const Floor floors[] = {{"boxes", true, false}, {"meshes", false, true}, {"boxes and meshes in turn", true, true}};
+    const auto tile = [](World& world, const glm::vec3& top, bool mesh) {
+        if (mesh) {
+            world[world.meshFloor(0.0f, 1.0f, 1)].position = top;
+        } else {
+            world[world.floor(0.0f, glm::vec3(0.5f))].position = top - glm::vec3(0.0f, 0.5f, 0.0f);
+        }
+    };
+    for (const float halfHeight : {0.0f, 0.5f}) {
+        for (const float turn : {0.0f, 0.6f}) {
+            for (const float speed : {1.0f, 3.0f, 10.0f, 20.0f}) {
+                const glm::quat yaw = glm::angleAxis(-turn, glm::vec3(0.0f, 1.0f, 0.0f));
+                const glm::vec3 way = yaw * glm::vec3(1.0f, 0.0f, 0.0f);
+                // Where it ends after two seconds.
+                const auto rolled = [&](World& world) {
+                    const uint32_t body = world.capsule(glm::vec3(0.03f, radius, 0.17f), radius, halfHeight);
+                    world[body].rotation        = yaw * glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+                    world[body].linearVelocity  = speed * way;
+                    world[body].angularVelocity = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), way) * (speed / radius);
+                    for (int i = 0; i < 120; ++i) {
+                        world.step();
+                        CHECK(world[body].position.y <= radius + CONTACT_TOLERANCE);
+                    }
+                    return world[body].position;
+                };
+                World whole;
+                whole.floor();
+                const glm::vec3 meant = rolled(whole);
+                for (const Floor& floor : floors) {
+                    std::printf("  a %s over %s at %g m/s, turned by %g\n", halfHeight > 0.0f ? "capsule" : "ball", floor.name, static_cast<double>(speed), static_cast<double>(turn));
+                    World tiled;
+                    for (int x = -1; x < 42; ++x) {
+                        for (int z = -2; z < 26; ++z) {
+                            const glm::vec3 top(x, 0.0f, z);
+                            if (std::fabs(glm::dot(top, glm::cross(way, glm::vec3(0.0f, 1.0f, 0.0f)))) > 2.0f) continue;
+                            tile(tiled, top, floor.meshes && (!floor.boxes || (x + z) % 2 != 0));
+                        }
+                    }
+                    CHECK(glm::length(rolled(tiled) - meant) < 0.01f * glm::length(meant));
+                }
+            }
+        }
+    }
+}
+
+TEST("a round part that a face holds still touches each edge that stands out of the face, and each that another part meets") {
+    const float radius = 0.25f;
+    const float sunk   = 2e-4f;
+    struct Row {
+        const char*            name;
+        std::vector<glm::vec3> tops;    ///< Of the tiles, each 1 m wide and a body of its own
+        glm::vec3              center;  ///< Of the round part
+        size_t                 touches;
+    };
+    const Row rows[] = {
+        {"a flush seam ahead",  {{-0.5f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.0f}},    {-0.005f, radius - sunk, 0.0f},           1},
+        {"a curb of 2 mm",      {{-0.5f, 0.0f, 0.0f}, {0.5f, 0.002f, 0.0f}},  {-0.03f, radius - sunk, 0.0f},            2},
+        {"a wall",              {{-0.5f, 0.0f, 0.0f}, {0.5f, 0.9f, 0.0f}},    {sunk - radius, radius - sunk, 0.0f},     2},
+        {"a gap of 3 cm",       {{-0.515f, 0.0f, 0.0f}, {0.515f, 0.0f, 0.0f}}, {0.0f, radius - 5e-4f - sunk, 0.0f},     2}
+    };
+    for (const Row& row : rows) {
+        for (const float halfHeight : {0.0f, 0.3f}) {
+            std::printf("  a %s at %s\n", halfHeight > 0.0f ? "lying capsule" : "ball", row.name);
+            World world;
+            for (const glm::vec3& top : row.tops) world[world.floor(0.0f, glm::vec3(0.5f))].position = top - glm::vec3(0.0f, 0.5f, 0.0f);
+            const uint32_t body = world.capsule(row.center, radius, halfHeight);
+            world[body].rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+            world.step();
+            CHECK(world.stepper.touching().size() == row.touches);
+        }
+    }
+
+    // One ball of a dumbbell lies on a tile, and the other on the edge of the next tile, over a hole.
+    World world;
+    for (const float x : {-0.5f, 1.005f}) world[world.floor(0.0f, glm::vec3(0.5f))].position = glm::vec3(x, -0.5f, 0.0f);
+    Body dumbbell;
+    dumbbell.position = glm::vec3(0.0f, radius - sunk, 0.0f);
+    world.add(dumbbell, {capsulePart(radius, 0.0f, glm::vec3(-0.5f, 0.0f, 0.0f)), capsulePart(radius, 0.0f, glm::vec3(0.5f, 0.0f, 0.0f))});
+    world.step();
+    CHECK(world.stepper.touching().size() == 2u);
+}
+
+TEST("a log with one heavier end lies still across two tiles, one of them higher by almost as much as a body may sink") {
+    for (const float heavier : {0.05f, 0.1f}) {
+        std::printf("  its middle %g m from its center of mass\n", static_cast<double>(heavier));
+        World world;
+        for (const float side : {-1.0f, 1.0f}) {
+            const float top = side > 0.0f ? 0.95f * DEEPEST_SINK : 0.0f;
+            world[world.floor(top, glm::vec3(1.0f))].position.x = side;
+        }
+        Body body;
+        body.position = glm::vec3(0.0f, 0.21f, 0.0f);
+        body.rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+        body.canSleep = false;
+        const uint32_t log = world.add(body, {capsulePart(0.2f, 0.6f, glm::vec3(0.0f, heavier, 0.0f))});
+        world.step(600);
+        for (int i = 0; i < 600; ++i) {
+            world.step();
+            CHECK(glm::length(world[log].linearVelocity) < STILL_SPEED);
+        }
+    }
+}
+
 TEST("a crate or a plate lying awake on ground that bends at every triangle lies still") {
     skipSanitized();
     // Gentle hills, ground rough at every triangle and a hollow, as a grid and as a mesh of the same triangles, each with a crate and a plate at eight places drawn at random and turned at random, at steps of 1/60 and 1/128 s. Once it has settled for 10 s it is held for 20 s, slower than STILL_SPEED.

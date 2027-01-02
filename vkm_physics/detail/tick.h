@@ -208,6 +208,7 @@ struct Tick {
     std::vector<uint64_t>                      stillShapes;        ///< For each body that nothing can move in this step, a hash of its shapes in the world and of its friction; worked out when a pair first asks
     std::vector<uint32_t>                      colliding;          ///< The pairs to collide, in order: all but those at rest
     std::vector<NarrowphaseChunk>              narrowphaseChunks;  ///< One for every NARROWPHASE_CHUNK_PAIRS of them. The list never shrinks, so their buffers are kept
+    std::vector<std::pair<uint64_t, uint32_t>> edges;              ///< Scratch: each manifold that holds a round part on an edge, after its HeldManifold::round, sorted
 
     StepContacts                 contacts;          ///< Found, then solved, then handed to the next step
     std::vector<Touch>           touching;          ///< The pairs that touch; none in a replay
