@@ -34,6 +34,9 @@ int contactBoxes(const BoxShape& a, const BoxShape& b, Contact* out, float margi
  */
 int contactCapsuleBox(const CapsuleShape& a, const BoxShape& b, Contact* out, float margin = 0.0f);
 
+/// Whether a contact of capsule @p a with box @p b that has the normal @p normal is a face's, and not one of an edge or a corner that the capsule meets sideways.
+bool isHeldByFace(const CapsuleShape& a, const BoxShape& b, const glm::vec3& normal);
+
 /**
  * @brief Find the contact points between two capsules in world space, their normals from @p a to @p b (docs/how-it-works.md, "Two shapes").
  *
@@ -102,8 +105,9 @@ bool senseTriangle(const glm::vec3* corners, const SupportShape& shape, Contact&
  * @param scratch   What it held before does not matter.
  * @param[in,out] manifolds Those with a contact are added at the end.
  * @param margin    How far apart a point of the shape may lie from the triangles and still be found, meters. Such a point has a penetration below zero.
+ * @return How many of those added hold the shape on a face. They come first, and the others hold it on an edge or a corner.
  */
-void contactTriangles(
+size_t contactTriangles(
     const glm::vec3* corners,
     size_t count,
     const SupportShape& shape,

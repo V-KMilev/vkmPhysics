@@ -1,6 +1,7 @@
 #include "vkm_physics/detail/pairs.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -16,6 +17,7 @@
 #include "vkm_physics/detail/part_triangles.h"
 #include "vkm_physics/detail/profile.h"
 #include "vkm_physics/detail/serial.h"
+#include "vkm_physics/detail/solver.h"
 #include "vkm_physics/detail/step_contacts.h"
 #include "vkm_physics/detail/support.h"
 #include "vkm_physics/geometry/bounds.h"
@@ -196,6 +198,11 @@ void findPairs(Tick& tick, const StepContacts& last) {
     }
 }
 
+// HeldManifold::round of a capsule of @p proxy.
+uint64_t roundOf(const Tick& tick, const ColliderProxy& proxy, uint32_t capsule) {
+    return (static_cast<uint64_t>(tick.ids[proxy.body]) << 32) | capsule;
+}
+
 void collidePair(
     const Tick& tick,
     const ColliderProxy& A,
@@ -226,8 +233,8 @@ void collidePair(
     Contact scratch[MAX_CONTACTS_PER_MANIFOLD];
     const bool& sensed = pair.touched;  // one contact is enough for a trigger
 
-    // Keep the contacts in scratch as one manifold of the pair, their normals pointing from A to B.
-    auto record = [&](int n) {
+    // Keep the contacts in scratch as one manifold of the pair, their normals pointing from A to B. The last two are HeldManifold's.
+    auto record = [&](int n, uint64_t round = NO_ROUND, bool onEdge = false) {
         int kept = 0;
         for (int c = 0; c < n; ++c) {
             const Contact& contact = scratch[c];
@@ -248,6 +255,10 @@ void collidePair(
         manifold.count = std::min(n, MAX_CONTACTS_PER_MANIFOLD);
         for (int c = 0; c < manifold.count; ++c) manifold.contacts[c] = scratch[c];
         chunk.manifolds.push_back(manifold);
+        HeldManifold held;
+        held.round  = round;
+        held.onEdge = onEdge;
+        chunk.held.push_back(held);
         ++pair.manifoldCount;
     };
 
@@ -263,7 +274,9 @@ void collidePair(
         if (!capsuleBoundsA[i].overlaps(B.bounds)) continue;
         for (uint32_t j = 0; j < boxCountB && !sensed; ++j) {
             if (!capsuleBoundsA[i].overlaps(boxBoundsB[j])) continue;
-            record(contactCapsuleBox(capsulesA[i], boxesB[j], scratch, margin));
+            const int n = contactCapsuleBox(capsulesA[i], boxesB[j], scratch, margin);
+            if (n == 0) continue;
+            record(n, roundOf(tick, A, i), !isHeldByFace(capsulesA[i], boxesB[j], scratch[0].normal));
         }
     }
 
@@ -273,8 +286,9 @@ void collidePair(
         for (uint32_t j = 0; j < boxCountA && !sensed; ++j) {
             if (!capsuleBoundsB[i].overlaps(boxBoundsA[j])) continue;
             const int n = contactCapsuleBox(capsulesB[i], boxesA[j], scratch, margin);
+            if (n == 0) continue;
             for (int c = 0; c < n; ++c) scratch[c].normal = -scratch[c].normal;
-            record(n);
+            record(n, roundOf(tick, B, i), !isHeldByFace(capsulesB[i], boxesA[j], scratch[0].normal));
         }
     }
 
@@ -291,7 +305,8 @@ void collidePair(
         const Part& meshPart,
         const SupportShape& other,
         const AABB& otherBounds,
-        bool meshIsA
+        bool meshIsA,
+        uint64_t round = NO_ROUND
     ) {
         const Pose place = placeOf(tick, meshProxy, meshPart);
         chunk.meshCandidates.clear();
@@ -312,18 +327,19 @@ void collidePair(
             return;
         }
         chunk.meshManifolds.clear();
-        contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds);
+        size_t onFaces = contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds);
         // Gaps only for a shape that touches no triangle. One that lies on them needs none, and the faces and edges it meets are told apart by depth, which a margin would change.
         if (chunk.meshManifolds.empty() && margin > 0.0f) {
-            contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds, margin);
+            onFaces = contactTriangles(chunk.meshCorners.data(), chunk.meshCandidates.size(), other, chunk.triangles, chunk.meshManifolds, margin);
         }
-        for (const ContactManifold& manifold : chunk.meshManifolds) {
+        for (size_t m = 0; m < chunk.meshManifolds.size(); ++m) {
+            const ContactManifold& manifold = chunk.meshManifolds[m];
             // The normals point from the triangles to the shape.
             for (int c = 0; c < manifold.count; ++c) {
                 scratch[c] = manifold.contacts[c];
                 if (!meshIsA) scratch[c].normal = -scratch[c].normal;
             }
-            record(manifold.count);
+            record(manifold.count, round, m >= onFaces);
         }
     };
 
@@ -331,13 +347,13 @@ void collidePair(
         for (uint32_t i = 0; i < boxCountB && !sensed; ++i)
             meshAgainst(A, p, supportOf(boxesB[i]), boxBoundsB[i], true);
         for (uint32_t i = 0; i < capsuleCountB && !sensed; ++i)
-            meshAgainst(A, p, supportOf(capsulesB[i]), capsuleBoundsB[i], true);
+            meshAgainst(A, p, supportOf(capsulesB[i]), capsuleBoundsB[i], true, roundOf(tick, B, i));
     });
     forEachMeshPart(tick, B, [&](const Part& p) {
         for (uint32_t i = 0; i < boxCountA && !sensed; ++i)
             meshAgainst(B, p, supportOf(boxesA[i]), boxBoundsA[i], false);
         for (uint32_t i = 0; i < capsuleCountA && !sensed; ++i)
-            meshAgainst(B, p, supportOf(capsulesA[i]), capsuleBoundsA[i], false);
+            meshAgainst(B, p, supportOf(capsulesA[i]), capsuleBoundsA[i], false, roundOf(tick, A, i));
     });
 }
 
@@ -359,7 +375,6 @@ void collideChunk(const void* state, size_t c) {
         StepPair& pair     = tick.contacts.pairs[p];
         const size_t first = chunk.manifolds.size();
         collidePair(tick, tick.proxies[tick.pairs[p].first], tick.proxies[tick.pairs[p].second], pair, chunk);
-        chunk.held.resize(chunk.manifolds.size());
         if (pair.manifoldCount == 0 || tick.pairBefore[p] == NEW_PAIR) continue;
         startFrom(
             *work.last,
@@ -385,6 +400,65 @@ void append(StepContacts& contacts, StepPair& pair, const ContactManifold* manif
             manifold.contacts[c].normalImpulse = contacts.held[m].contacts[c].normalImpulse;
         }
     }
+}
+
+// Take out the manifolds that hold no contact any more.
+void closeUp(StepContacts& contacts) {
+    uint32_t kept = 0;
+    for (StepPair& pair : contacts.pairs) {
+        const uint32_t first = pair.manifoldFirst;
+        const uint32_t end   = first + pair.manifoldCount;
+        pair.manifoldFirst = kept;
+        for (uint32_t m = first; m < end; ++m) {
+            if (contacts.manifolds[m].count == 0) continue;
+            contacts.manifolds[kept] = contacts.manifolds[m];
+            contacts.held[kept]      = contacts.held[m];
+            ++kept;
+        }
+        pair.manifoldCount = kept - pair.manifoldFirst;
+    }
+    contacts.manifolds.resize(kept);
+    contacts.held.resize(kept);
+}
+
+// Leave out each edge that a round part meets flush with a face that holds it (docs/how-it-works.md, "An edge flush with a face").
+void dropFlushEdges(Tick& tick) {
+    StepContacts& contacts = tick.contacts;
+    tick.edges.clear();
+    for (uint32_t m = 0; m < contacts.held.size(); ++m) {
+        if (contacts.held[m].onEdge) tick.edges.emplace_back(contacts.held[m].round, m);
+    }
+    if (tick.edges.empty()) return;
+    std::sort(tick.edges.begin(), tick.edges.end());
+
+    // Out of the ground, toward the round part, and a point of the ground's surface.
+    const auto outOf = [&](uint32_t m) {
+        const bool roundIsB = tick.ids[contacts.manifolds[m].bodyB] == contacts.held[m].round >> 32;
+        return contacts.manifolds[m].contacts[0].normal * (roundIsB ? 1.0f : -1.0f);
+    };
+    const auto onGround = [&](uint32_t m, int c, const glm::vec3& out) {
+        const Contact& contact = contacts.manifolds[m].contacts[c];
+        return contact.point + out * (0.5f * contact.penetration);
+    };
+    bool dropped = false;
+    for (uint32_t face = 0; face < contacts.held.size(); ++face) {
+        const uint64_t round = contacts.held[face].round;
+        if (round == NO_ROUND || contacts.held[face].onEdge) continue;
+        const glm::vec3 up = outOf(face);
+        const glm::vec3 at = onGround(face, 0, up);
+        for (auto edge = std::lower_bound(tick.edges.begin(), tick.edges.end(), std::pair(round, 0u)); edge != tick.edges.end() && edge->first == round; ++edge) {
+            ContactManifold& manifold = contacts.manifolds[edge->second];
+            const glm::vec3 out = outOf(edge->second);
+            bool flush = true;
+            for (int c = 0; c < manifold.count; ++c) {
+                flush = flush && std::fabs(glm::dot(onGround(edge->second, c, out) - at, up)) <= DEEPEST_SINK;
+            }
+            if (!flush) continue;
+            manifold.count = 0;
+            dropped        = true;
+        }
+    }
+    if (dropped) closeUp(contacts);
 }
 
 // A hash of how @p joint holds its bodies, and of where one of them stands still. It leaves out which bodies those are, and heldRotation: the step records that as it begins to simulate them, which must not wake them.
@@ -604,6 +678,7 @@ void narrowphase(Tick& tick, const StepContacts& last, Workers& workers) {
             append(contacts, pair, last.manifolds.data() + first, last.held.data() + first);
         }
     }
+    dropFlushEdges(tick);
 }
 
 void findStirred(Tick& tick, const std::vector<Joint>& joints, const StepContacts& live, bool replayed) {

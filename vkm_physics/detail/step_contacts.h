@@ -38,9 +38,13 @@ struct HeldContact {
     float     lift          = 0.0f;                ///< ContactRow::lift
 };
 
-/// What the contacts of one manifold hand the next step, in its order.
+inline constexpr uint64_t NO_ROUND = ~0ull;  ///< HeldManifold::round where no capsule lies on a box or on triangles
+
+/// What the contacts of one manifold hand the next step, in its order, and what they hold.
 struct HeldManifold {
     HeldContact contacts[MAX_CONTACTS_PER_MANIFOLD];
+    uint64_t    round  = NO_ROUND;  ///< The capsule that they hold on a box or on triangles: its body's id in the high half, its place among that body's capsules in the low half
+    bool        onEdge = false;     ///< Whether they hold it on an edge or a corner, and not on a face
 };
 
 /**

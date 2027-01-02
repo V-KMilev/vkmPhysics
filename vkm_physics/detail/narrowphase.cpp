@@ -43,7 +43,7 @@ struct LeastOverlap {
     glm::vec3 faceAxis{0.0f};
 };
 
-// The separating axis test of a box against a shape with @p faceCount face normals and three edge directions, all unit vectors. It tries the box's faces, the shape's faces, and the squares to an edge of each. @p overlapOn turns an axis to point from the box to the shape and returns how far the two overlap along it. Returns false when an axis parts them by more than @p margin.
+// The separating axis test of a box against a shape with @p faceCount face normals and three edge directions, all unit vectors. It tries the box's faces, the shape's faces, and the squares to an edge of each. @p overlapOn turns an axis to point from the box to the shape and returns how far the two overlap along it. Returns false when an axis parts them by more than @p margin, or when they only graze each other at an edge (docs/how-it-works.md, "Two shapes").
 template <typename OverlapOn>
 bool leastOverlap(
     const BoxShape& box,
@@ -54,6 +54,7 @@ bool leastOverlap(
     LeastOverlap& least,
     float margin
 ) {
+    float faceOverlaps[6];
     const auto tryAxis = [&](glm::vec3 axis, int caseIndex) {
         const float len2 = glm::dot(axis, axis);
         // Parallel edges give no axis.
@@ -61,6 +62,7 @@ bool leastOverlap(
         axis /= std::sqrt(len2);
         const float overlap = overlapOn(axis);
         if (overlap < -margin) return false;
+        if (caseIndex < 6) faceOverlaps[caseIndex] = overlap;
         if (overlap < least.overlap) {
             least.overlap   = overlap;
             least.caseIndex = caseIndex;
@@ -76,6 +78,15 @@ bool leastOverlap(
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             if (!tryAxis(glm::cross(box.axes[i], edges[j]), 6 + i * 3 + j)) return false;
+
+    if (least.overlap > DEEPEST_SINK) return true;
+    // They graze when they are as shallow along a face's axis that is nearer to square to the least one than to parallel.
+    const auto grazes = [&](const glm::vec3& face, float overlap) {
+        const float cosine = glm::dot(face, least.axis);
+        return overlap <= DEEPEST_SINK && cosine * cosine < 1.0f - cosine * cosine;
+    };
+    for (int i = 0; i < 3; ++i) if (grazes(box.axes[i], faceOverlaps[i])) return false;
+    for (int i = 0; i < faceCount; ++i) if (grazes(faces[i], faceOverlaps[3 + i])) return false;
     return true;
 }
 
@@ -400,7 +411,16 @@ glm::vec3 closestOnSegmentToBox(const glm::vec3& pa, const glm::vec3& pb, const 
     return pa + dir * bestT;
 }
 
-// The contacts between a capsule and the face of the box that faces it: both ends of the stretch where the segment runs over the face, the corners of the face that reach into the capsule, and the nearest point when it is deeper than all of them. When the segment runs inside the box (deep), only the ends of the stretch count, and only when the pair is pushed out through a face. pa, pb, normal and nearest are in the box's frame, normal from the capsule to the box; the contacts are written in world space.
+// Whether a face square to @p axis holds a capsule along @p dir with a contact of normal @p normal. Where a capsule square to the end of the face tilts over it, the normal is square to the capsule and turned from the axis by the tilt alone. At a slant it leans further, and counts as an edge's.
+bool isOutOfFace(const glm::vec3& normal, const glm::vec3& axis, const glm::vec3& dir) {
+    const auto isAlong = [&](const glm::vec3& way) {
+        const glm::vec3 off = glm::cross(normal, way);
+        return glm::dot(off, off) < PARALLEL_SINE_SQ * glm::dot(way, way);
+    };
+    return isAlong(axis) || isAlong(axis * glm::dot(dir, dir) - dir * glm::dot(dir, axis));
+}
+
+// The contacts between a capsule and the face of the box that faces it: both ends of the stretch where the segment runs over the face, the corners of the face that reach into the capsule from the side when the face itself does not hold it, and the nearest point when it is deeper than all of them. When the segment runs inside the box (deep), only the ends of the stretch count, and only when the pair is pushed out through a face. pa, pb, normal and nearest are in the box's frame, normal from the capsule to the box; the contacts are written in world space.
 int capsuleFaceContact(
     const BoxShape& box,
     const glm::vec3& pa,
@@ -465,9 +485,12 @@ int capsuleFaceContact(
         }
     }
     if (!deep) {
-        const int u = (face + 1) % 3;
-        const int v = (face + 2) % 3;
-        for (int c = 0; c < 4; ++c) {
+        glm::vec3 axis(0.0f);
+        axis[face] = 1.0f;
+        const int corners = isOutOfFace(normal, axis, dir) ? 0 : 4;
+        const int u       = (face + 1) % 3;
+        const int v       = (face + 2) % 3;
+        for (int c = 0; c < corners; ++c) {
             glm::vec3 corner(0.0f);
             corner[face] = outward * h[face];
             corner[u]    = c & 1 ? h[u] : -h[u];
@@ -1042,6 +1065,12 @@ int contactCapsuleBox(const CapsuleShape& a, const BoxShape& b, Contact* out, fl
     return 1;
 }
 
+bool isHeldByFace(const CapsuleShape& a, const BoxShape& b, const glm::vec3& normal) {
+    return std::any_of(std::begin(b.axes), std::end(b.axes), [&](const glm::vec3& axis) {
+        return isOutOfFace(normal, axis, a.b - a.a);
+    });
+}
+
 Meeting meetTriangle(const SupportShape& shape, MetTriangle& triangle, float margin) {
     const glm::vec3* corners = triangle.corners;
     const glm::vec3 e1    = corners[1] - corners[0];
@@ -1146,7 +1175,7 @@ bool senseTriangle(const glm::vec3* corners, const SupportShape& shape, Contact&
     return true;
 }
 
-void contactTriangles(
+size_t contactTriangles(
     const glm::vec3* corners,
     size_t count,
     const SupportShape& shape,
@@ -1175,6 +1204,7 @@ void contactTriangles(
         manifold.count = contactFace(scratch.met, shape, scratch, manifold.contacts, margin);
         add(manifold);
     }
+    const size_t onFaces = manifolds.size() - first;
     // After the planes, so that a point a plane holds keeps that contact.
     for (const MetTriangle& triangle : scratch.pastEdge) {
         ContactManifold manifold;
@@ -1183,6 +1213,7 @@ void contactTriangles(
             : capsulePastEdge(shape.capsule, triangle, corners, count, manifold.contacts, margin);
         add(manifold);
     }
+    return onFaces;
 }
 
 int contactCapsuleCapsule(const CapsuleShape& a, const CapsuleShape& b, Contact* out, float margin) {

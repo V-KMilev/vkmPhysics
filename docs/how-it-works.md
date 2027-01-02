@@ -56,8 +56,8 @@ What held a body when it fell asleep is also what it wakes with, however long it
 
 Each routine finds the contacts of two shapes and returns them in the same form: normals from A to B, depths of zero or more, or down to a margin below zero ([gaps](#gaps)), and at most `MAX_CONTACTS_PER_MANIFOLD` points. The solver therefore works on every manifold alike, whatever shapes gave it. Each point lies halfway between the two surfaces, and the solver takes each body's lever arm to its own surface, half the depth to either side. Without that, friction would spin a thin body faster than its surface rolls.
 
-- **Two boxes** (`contactBoxes`) are tested along the axes of their faces and along those between their edges (the separating axis test). A face is preferred to an edge unless the edge wins by more than a box that lies flat sinks into a face, at most `DEEPEST_SINK`, or the face keeps no point. A resting box therefore keeps its four points.
-- **A capsule and a box** (`contactCapsuleBox`) touch at both ends of where the capsule runs over the face, and at each corner of the face that the capsule holds.
+- **Two boxes** (`contactBoxes`) are tested along the axes of their faces and along those between their edges (the separating axis test). A face is preferred to an edge unless the edge wins by more than a box that lies flat sinks into a face, at most `DEEPEST_SINK`, or the face keeps no point. A resting box therefore keeps its four points. Two boxes that reach into each other by no more than `DEEPEST_SINK` along two ways nearer to square than to parallel only graze each other at an edge, and neither pushes: which way is out would be a guess. So a ledge narrower than that does not hold a box.
+- **A capsule and a box** (`contactCapsuleBox`) touch at both ends of where the capsule runs over the face. Where the capsule meets an edge or a corner and not the face, each corner of the face that reaches into it is a point too.
 - **Two capsules** (`contactCapsuleCapsule`), or a capsule and the edge of a box, touch at both ends of where they run beside each other, and where they come nearest between those ends. They count as running beside each other when the angle between them is less than 45 degrees.
 
 A lying capsule, and a box that lies on a log, need two points. On a single one the capsule would roll forever, and either would rock from end to end and sink in.
@@ -92,13 +92,30 @@ One case falls through: a body that is placed with its center behind the face, a
 
 **Triangles share an edge only where their corners are the same to the bit.** The step finds the triangles beside one among those near the part, by their corners, so it keeps nothing about a mesh's seams. A grid keeps that true, and so does a mesh whose triangles copy the positions they share. An edge whose corners differ in a bit acts as a free edge, from which a part beside it can be pushed.
 
+### An edge flush with a face
+
+A ball sinks a little into the floor it rests on. On a floor of tiles, the sunken ball therefore reaches the edge of the next tile a little before it is over that tile, and there the edge pushes it up and back. The faster the ball rolled, the higher it would be thrown.
+
+So a face that holds a round part, a ball or a capsule, holds it against every edge in the face's plane too. Once all pairs are joined, `dropFlushEdges` leaves out each contact of that part on an edge or a corner when its points lie within `DEEPEST_SINK` of the plane. Such an edge has nothing to push: the face already keeps the whole part on its own side of the plane. The two may belong to boxes or to triangles, and to one body or to two.
+
+These keep their contact:
+
+- An edge that stands out of the plane, such as a curb.
+- Both edges of a gap, when no face holds the part.
+- An edge that another part of the same body meets, such as the far ball of a dumbbell.
+- The edge under a lying capsule that lies square to it and only tilts over the end of a face. Without it, a log across two tiles of almost the same height would lose one of its two supports and rock. A log at a slant does lose it, and may rock by about a millimeter.
+
+`touching()` therefore names the next tile once the part is over it, and not before.
+
+A box needs no such face. As it slides onto the next tile, it reaches past that tile's side by less than it sinks for a moment, and the side could stop it. The two only graze each other then, so neither pushes ([two shapes](#two-shapes)), and a triangle's edge is met by the same test.
+
 ### What never collides
 
 - Two parts made of triangles never collide. They are level geometry, and no `Dynamic` body may have one.
 - A trigger does not sense a `Static` body, or it would report the floor under it in every step. It senses what overlaps it as a step begins, and a fast body that crosses it within the step ([what a fast body crosses](#what-a-fast-body-crosses)). One made of triangles is hollow: it senses what touches its surface, not what lies wholly inside.
 - Two bodies that are static or kinematic make no pair, unless one is a trigger. `touching()` never names such a pair.
 
-Two separate boxes side by side have a real edge between them, on which a fast body can bump. The triangles of one mesh have no such edge, because they push only out of their faces. A floor is therefore best made as one mesh or one height grid.
+Tiles side by side make a floor ([an edge flush with a face](#an-edge-flush-with-a-face)). One mesh or one height grid costs a step less, because a part on it meets one body and not several.
 
 ### Gaps
 
