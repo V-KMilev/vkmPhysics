@@ -56,7 +56,7 @@ What held a body when it fell asleep is also what it wakes with, however long it
 
 Each routine finds the contacts of two shapes and returns them in the same form: normals from A to B, depths of zero or more, or down to a margin below zero ([gaps](#gaps)), and at most `MAX_CONTACTS_PER_MANIFOLD` points. The solver therefore works on every manifold alike, whatever shapes gave it. Each point lies halfway between the two surfaces, and the solver takes each body's lever arm to its own surface, half the depth to either side. Without that, friction would spin a thin body faster than its surface rolls.
 
-- **Two boxes** (`contactBoxes`) are tested along the axes of their faces and along those between their edges (the separating axis test). A face is preferred to an edge unless the edge wins by more than a box that lies flat sinks into a face, at most `DEEPEST_SINK`, or the face keeps no point. A resting box therefore keeps its four points.
+- **Two boxes** (`contactBoxes`) are tested along the axes of their faces and along those between their edges (the separating axis test). A face is preferred to an edge unless the edge wins by more than a box that lies flat sinks into a face, at most `DEEPEST_SINK`, or the face keeps no point. A resting box therefore keeps its four points. Two boxes that reach into each other by no more than `DEEPEST_SINK` along two ways nearer to square than to parallel only graze each other at an edge, and neither pushes: which way is out would be a guess. So a ledge narrower than that does not hold a box.
 - **A capsule and a box** (`contactCapsuleBox`) touch at both ends of where the capsule runs over the face. Where the capsule meets an edge or a corner and not the face, each corner of the face that reaches into it is a point too.
 - **Two capsules** (`contactCapsuleCapsule`), or a capsule and the edge of a box, touch at both ends of where they run beside each other, and where they come nearest between those ends. They count as running beside each other when the angle between them is less than 45 degrees.
 
@@ -107,7 +107,7 @@ These keep their contact:
 
 `touching()` therefore names the next tile once the part is over it, and not before.
 
-A box is not a round part. A crate that slides fast over separate boxes can still bump, when it reaches past the side of the next one by less than it sinks.
+A box needs no such face. As it slides onto the next tile, it reaches past that tile's side by less than it sinks for a moment, and the side could stop it. The two only graze each other then, so neither pushes ([two shapes](#two-shapes)), and a triangle's edge is met by the same test.
 
 ### What never collides
 
@@ -115,7 +115,7 @@ A box is not a round part. A crate that slides fast over separate boxes can stil
 - A trigger does not sense a `Static` body, or it would report the floor under it in every step. It senses what overlaps it as a step begins, and a fast body that crosses it within the step ([what a fast body crosses](#what-a-fast-body-crosses)). One made of triangles is hollow: it senses what touches its surface, not what lies wholly inside.
 - Two bodies that are static or kinematic make no pair, unless one is a trigger. `touching()` never names such a pair.
 
-A floor is best made as one mesh or one height grid, because its triangles push only out of their faces. Separate boxes side by side have real sides between them, on which a fast crate can bump ([an edge flush with a face](#an-edge-flush-with-a-face)).
+Tiles side by side make a floor ([an edge flush with a face](#an-edge-flush-with-a-face)). One mesh or one height grid costs a step less, because a part on it meets one body and not several.
 
 ### Gaps
 

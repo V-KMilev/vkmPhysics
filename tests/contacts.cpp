@@ -989,6 +989,68 @@ TEST("a ball and a lying capsule roll over the seams of a floor of tiles as over
     }
 }
 
+TEST("a crate slides onto the next tile as over one floor, also where it has barely reached it as a step begins") {
+    const glm::vec3 half(0.25f);
+    const float     sunk = 3e-4f;
+    for (const float yaw : {0.0f, 0.3f}) {
+        for (const float reach : {0.5f * sunk, 0.9f * sunk}) {
+            // The speed after a step that begins with its front @p reach past x = 0.
+            const auto slid = [&](World& world) {
+                const float front    = half.x * (std::cos(yaw) + std::sin(yaw));
+                const uint32_t crate = world.box(glm::vec3(reach - front, half.y - sunk, 0.1f), half);
+                world[crate].rotation       = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+                world[crate].linearVelocity = glm::vec3(3.0f, 0.0f, 0.0f);
+                world.step();
+                return world[crate].linearVelocity;
+            };
+            World whole;
+            whole.floor();
+            const glm::vec3 meant = slid(whole);
+            for (const int meshes : {0, 1, 2}) {
+                std::printf("  turned by %g, %g mm past the seam, from a %s onto a %s\n", static_cast<double>(yaw), 1e3 * static_cast<double>(reach), meshes == 2 ? "mesh" : "box", meshes > 0 ? "mesh" : "box");
+                World tiled;
+                for (const float side : {-0.5f, 0.5f}) {
+                    if (meshes == 2 || (meshes == 1 && side > 0.0f)) tiled[tiled.meshFloor(0.0f, 1.0f, 1)].position.x = side;
+                    else tiled[tiled.floor(0.0f, glm::vec3(0.5f))].position.x = side;
+                }
+                CHECK(glm::length(slid(tiled) - meant) < 0.01f * glm::length(meant));
+            }
+        }
+    }
+}
+
+TEST("two boxes that graze each other at an edge do not touch, and they do where one of them reaches further in") {
+    const float     shallow = 0.5f * DEEPEST_SINK;
+    const glm::vec3 half(0.25f);
+    const BoxShape  tile = boxShape(glm::vec3(0.5f, -0.5f, 0.0f), glm::vec3(0.5f));
+    const BoxShape  wall = boxShape(glm::vec3(0.5f, 0.5f, 0.0f), glm::vec3(0.5f));
+    // Of a crate, the edge that reaches @p in past x = 0 and @p down below y = 0.
+    const auto crateAt = [&](float in, float down, float tip) {
+        const glm::quat turn = glm::angleAxis(tip, glm::vec3(0.0f, 0.0f, 1.0f));
+        return boxShape(glm::vec3(in, -down, 0.0f) - turn * glm::vec3(half.x, -half.y, 0.0f), half, turn);
+    };
+    struct Row {
+        const char* name;
+        BoxShape    crate;
+        BoxShape    ground;
+        int         count;
+    };
+    const Row rows[] = {
+        {"over the edge of a tile by less than it may sink", crateAt(shallow, shallow, 0.0f),         tile, 0},
+        {"tipped forward over the edge of a tile",           crateAt(0.8f * shallow, shallow, -0.2f), tile, 0},
+        {"against a curb of 2 mm",                           crateAt(shallow, 2e-3f, 0.0f),           tile, 4},
+        {"on a ledge of 2 mm",                               crateAt(2e-3f, shallow, 0.0f),           tile, 4},
+        {"flat on a tile",                                   crateAt(0.5f, shallow, 0.0f),            tile, 4},
+        {"tipped against the foot of a wall",                crateAt(shallow, shallow, 0.2f),         wall, 2}
+    };
+    Contact out[MAX_CONTACTS_PER_MANIFOLD];
+    for (const Row& row : rows) {
+        std::printf("  a crate %s\n", row.name);
+        CHECK(contactBoxes(row.crate, row.ground, out) == row.count);
+        CHECK(contactBoxes(row.ground, row.crate, out) == row.count);
+    }
+}
+
 TEST("a round part that a face holds still touches each edge that stands out of the face, and each that another part meets") {
     const float radius = 0.25f;
     const float sunk   = 2e-4f;

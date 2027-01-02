@@ -43,7 +43,7 @@ struct LeastOverlap {
     glm::vec3 faceAxis{0.0f};
 };
 
-// The separating axis test of a box against a shape with @p faceCount face normals and three edge directions, all unit vectors. It tries the box's faces, the shape's faces, and the squares to an edge of each. @p overlapOn turns an axis to point from the box to the shape and returns how far the two overlap along it. Returns false when an axis parts them by more than @p margin.
+// The separating axis test of a box against a shape with @p faceCount face normals and three edge directions, all unit vectors. It tries the box's faces, the shape's faces, and the squares to an edge of each. @p overlapOn turns an axis to point from the box to the shape and returns how far the two overlap along it. Returns false when an axis parts them by more than @p margin, or when they only graze each other at an edge (docs/how-it-works.md, "Two shapes").
 template <typename OverlapOn>
 bool leastOverlap(
     const BoxShape& box,
@@ -54,6 +54,7 @@ bool leastOverlap(
     LeastOverlap& least,
     float margin
 ) {
+    float faceOverlaps[6];
     const auto tryAxis = [&](glm::vec3 axis, int caseIndex) {
         const float len2 = glm::dot(axis, axis);
         // Parallel edges give no axis.
@@ -61,6 +62,7 @@ bool leastOverlap(
         axis /= std::sqrt(len2);
         const float overlap = overlapOn(axis);
         if (overlap < -margin) return false;
+        if (caseIndex < 6) faceOverlaps[caseIndex] = overlap;
         if (overlap < least.overlap) {
             least.overlap   = overlap;
             least.caseIndex = caseIndex;
@@ -76,6 +78,15 @@ bool leastOverlap(
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
             if (!tryAxis(glm::cross(box.axes[i], edges[j]), 6 + i * 3 + j)) return false;
+
+    if (least.overlap > DEEPEST_SINK) return true;
+    // They graze when they are as shallow along a face's axis that is nearer to square to the least one than to parallel.
+    const auto grazes = [&](const glm::vec3& face, float overlap) {
+        const float cosine = glm::dot(face, least.axis);
+        return overlap <= DEEPEST_SINK && cosine * cosine < 1.0f - cosine * cosine;
+    };
+    for (int i = 0; i < 3; ++i) if (grazes(box.axes[i], faceOverlaps[i])) return false;
+    for (int i = 0; i < faceCount; ++i) if (grazes(faces[i], faceOverlaps[3 + i])) return false;
     return true;
 }
 
